@@ -66,6 +66,8 @@
             </div>
         </section>
 
+        <section class="bn-wrap"><div class="container"><div class="bn-box"><div class="bn-track" id="brandBanner"></div><button class="bn-arrow l" data-act="bn-prev" aria-label="Previous">‹</button><button class="bn-arrow r" data-act="bn-next" aria-label="Next">›</button></div></div></section>
+
         <section class="section" id="bikes">
             <div class="container">
                 <div class="section-head">
@@ -137,9 +139,11 @@
             </div>
             <div id="adminPanel" style="display:none;">
                 <h2 class="fb-title">Admin Panel</h2>
-                <div style="display:flex; gap:10px; margin-bottom:15px;">
+                <div style="display:flex; flex-wrap:wrap; gap:10px; margin-bottom:15px;">
                     <button class="btn-primary" style="flex:1;padding:10px;border-radius:8px;" id="tabBikes">Bikes</button>
                     <button class="btn-outline" style="flex:1;padding:10px;border-radius:8px;" id="tabRequests">Requests</button>
+                    <button class="btn-outline" style="flex:1;padding:10px;border-radius:8px;" id="tabBanners">Banners</button>
+                    <button class="btn-outline" style="flex:1;padding:10px;border-radius:8px;" id="tabStats">Stats</button>
                     <button class="btn-outline" style="flex:1;padding:10px;border-radius:8px;" id="admLogoutBtn">Logout</button>
                 </div>
                 <div id="adminContent"></div>
