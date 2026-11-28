@@ -1,182 +1,223 @@
-/* ================= GLOBAL VARIABLES ================= */
-:root {
-    --bg: #f3faf6; --surface: #fff; --surface-2: #eaf6ef;
-    --ink: #12281c; --muted: #5a7366; --line: #d6e9dd;
-    --brand: #19c45e; --brand-dark: #06280f; --bt: #0b8a3e;
-    --accent: #ffc72c; --danger: #ff6b5d; --radius: 18px;
+// app.js
+import {loadRemote, initAdmin, submitListing, logLead} from './firebase.js';
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let lang = 'en'; try { lang = localStorage.getItem('lang') === 'bn' ? 'bn' : 'en'; } catch {}
+const L = (b, e) => lang === 'bn' ? b : e;
+const nf = n => (+n || 0).toLocaleString(lang === 'bn' ? 'bn-BD' : 'en-US', {maximumFractionDigits:0});
+const tk = n => '৳' + nf(n);
+const num = p => { const d = String(p||'').replace(/\D/g,''); return d ? (d.startsWith('880') ? d : '880' + d.replace(/^0/,'')) : ''; };
+const tel = p => 'tel:+' + num(p), wa = (p, t) => /^8801\d{9}$/.test(num(p)) ? 'https://wa.me/' + num(p) + (t ? '?text=' + encodeURIComponent(t) : '') : '';
+const dir = s => `https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lng}`;
+const safeImg = u => /^(https:\/\/|\/img\/)/.test(u||'') ? esc(u) : '';
+function toast(m){ const t=$('toast'); t.textContent=m; t.classList.add('show'); clearTimeout(toast.t); toast.t=setTimeout(()=>t.classList.remove('show'),2200); }
+
+// এখানে হোম পেজের টেক্সট আপডেট করা হয়েছে
+const I18N = {
+  nav_bikes:['বাইক','Bikes'], nav_map:['ম্যাপ','Map'], nav_show:['শোরুম','Showrooms'], brands:['ব্র্যান্ড','Brands'],
+  badge:['🌿 যাচাইকৃত শোরুম • সব ব্র্যান্ড • এক জায়গায়','🌿 Verified Showrooms • All Brands • One Place'],
+  h1:['বাংলাদেশের সব <span class="hl">ইভি বাইক</span>,<br>দাম ও যাচাইকৃত শোরুম এক জায়গায়','All <span class="hl">EV Bikes</span> in Bangladesh,<br>Prices &amp; Verified Showrooms in One Place'],
+  lead:['ইলেকট্রিক বাইক ও স্কুটারের দাম, রেঞ্জ আর স্পিড তুলনা করুন। পেট্রলের খরচ বাঁচান, কাছের যাচাইকৃত শোরুমে টেস্ট রাইড নিন, কল বা WhatsApp-এ সরাসরি কথা বলুন।','Compare EV bike and scooter prices, range and speed. Save on petrol, take a test ride at a verified showroom near you, and call or WhatsApp them directly.'],
+  ph:['ব্র্যান্ড বা মডেল — যেমন Yadea, TAILG…','Brand or model — e.g. Yadea, TAILG…'],
+  eb_bikes:['সব মডেল • সব দাম','All Models • All Prices'], t_bikes:['আপনার বাজেটে সেরা ইভি বাইক','The Best EV Bike for Your Budget'],
+  lbl_brand:['ব্র্যান্ড','Brand'], lbl_price:['দাম','Price'], lbl_type:['ধরন','Type'], eb_map:['লাইভ ম্যাপ','Live Map'],
+  banner:['🎯 আপনার অবস্থান থেকে কাছের শোরুম আগে দেখানো হচ্ছে','🎯 Showing showrooms nearest to you first'],
+  eb_show:['ঠিকানা • ফোন • WhatsApp • Direction','Address • Phone • WhatsApp • Direction'],
+  t_show:['কাছের শোরুমে টেস্ট রাইড নিন','Take a Test Ride at a Showroom Near You'], more:['আরো দেখুন','Show more']
+};
+function applyLang(){
+  document.documentElement.lang = lang;
+  document.querySelectorAll('[data-i]').forEach(el => { const v = I18N[el.dataset.i][lang==='bn'?0:1]; el.hasAttribute('data-html') || /<|&/.test(v) ? el.innerHTML = v : el.textContent = v; });
+  document.querySelectorAll('[data-ip]').forEach(el => el.placeholder = I18N[el.dataset.ip][lang==='bn'?0:1]);
+  $('langBtn').textContent = L('English','বাংলা');
+  renderAll();
 }
-* { box-sizing: border-box; margin: 0; padding: 0; }
-html { scroll-behavior: smooth; }
-body { background: var(--bg); color: var(--ink); font-family: 'Hind Siliguri', 'Inter', system-ui, sans-serif; line-height: 1.6; font-size: 15px; padding-bottom: 80px; }
-html[lang="en"] body { font-family: 'Inter', 'Hind Siliguri', system-ui, sans-serif; }
-a { color: inherit; text-decoration: none; }
-button, input, select { font: inherit; color: inherit; border: none; background: none; outline: none; }
-button { cursor: pointer; }
-img { max-width: 100%; }
-.container { max-width: 1200px; margin: 0 auto; padding: 0 16px; }
 
-/* ================= HEADER ================= */
-.header { position: sticky; top: 0; z-index: 1000; background: rgba(255,255,255,.96); backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); }
-.header-inner { display: flex; align-items: center; justify-content: space-between; height: 62px; gap: 10px; }
-.logo { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 19px; cursor: pointer; user-select: none; }
-.logo img { height: 46px; width: auto; border-radius: 0; }
-.header-nav { display: none; gap: 26px; font-weight: 600; font-size: 14px; }
-.header-nav a { color: var(--muted); transition: 0.2s; }
-.header-nav a:hover { color: var(--bt); }
-.header-actions { display: flex; gap: 8px; align-items: center; }
-.icon-btn { width: 40px; height: 40px; border-radius: 11px; background: var(--surface-2); color: var(--bt); border: 1px solid var(--line); display: grid; place-items: center; font-size: 16px; transition: 0.2s; }
-.lang-btn { background: var(--surface-2); color: var(--bt); padding: 6px 12px; border-radius: 8px; font-weight: 700; font-size: 13px; border: 1px solid var(--line); }
-@media(min-width: 820px) { .header-nav { display: flex; } }
+const merge = (base, rem) => { const m = new Map(base.map(b => [b.id, b])); rem.forEach(r => m.set(r.id, {...m.get(r.id), ...r})); return [...m.values()].filter(b => !b.deleted); };
+let bikes = BIKES.slice(), showrooms = SHOWROOMS.slice();
+const st = {mapBrand:'', brand:'all', price:'all', type:'all', div:'all', q:'', limit:24, loc:null};
+const PRICES = [['all','সব দাম','Any price'],['u1','১ লাখের নিচে','Under 1 lakh'],['m','১–১.৫ লাখ','1–1.5 lakh'],['o','১.৫ লাখ+','1.5 lakh+']];
+const TYPES = [['all','সব ধরন','All types'],['Scooter','স্কুটার','Scooter'],['Sport','স্পোর্ট','Sport'],['Motorcycle','মোটরসাইকেল','Motorcycle']];
+const typeName = t => { const x = TYPES.find(y => y[0]===t); return x ? L(x[1],x[2]) : t; };
+const priceOk = p => st.price==='all' || (st.price==='u1'&&p<100000) || (st.price==='m'&&p>=100000&&p<=150000) || (st.price==='o'&&p>150000);
 
-/* ================= HERO ================= */
-.hero { padding: 44px 0 30px; background: radial-gradient(circle at 15% 20%, rgba(25,196,94,.16) 0 5px, transparent 6px), linear-gradient(120deg, #ecfbf2 0%, #d5f4e3 55%, #bfecd2 100%); }
-.hero-badge { display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; border-radius: 20px; background: #fff; border: 1px solid var(--line); color: var(--bt); font-weight: 700; font-size: 12px; letter-spacing: .05em; margin-bottom: 16px; }
-.hero h1 { font-size: clamp(1.9rem, 5vw, 3.2rem); line-height: 1.15; font-weight: 800; letter-spacing: -.5px; margin-bottom: 14px; color: var(--ink); }
-.hero h1 .hl { color: var(--bt); }
-.hero p.lead { font-size: 15px; color: var(--muted); max-width: 640px; margin-bottom: 22px; }
-.search-wrap { display: flex; align-items: center; gap: 6px; background: #fff; border-radius: 999px; padding: 6px; max-width: 640px; box-shadow: 0 8px 24px rgba(20,120,60,.15); border: 1px solid var(--line); }
-.search-wrap .ic { padding-left: 16px; color: #64748b; font-size: 16px; }
-.search-wrap input { flex: 1; padding: 12px 8px; font-size: 15px; background: transparent; color: #0f172a; min-width: 0; }
-.search-wrap .btn-near { width: 42px; height: 42px; border-radius: 50%; background: #e8f7ee; color: #0c9a4b; display: grid; place-items: center; flex-shrink: 0; font-size: 16px; transition: 0.2s; }
-.search-wrap .btn-near.active { background: var(--brand); color: var(--brand-dark); }
-.quick-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 16px; max-width: 640px; }
-.quick-btn { background: #fff; color: var(--ink); border: 1px solid var(--line); border-radius: 14px; padding: 12px 8px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; transition: 0.2s; }
-.quick-btn:hover { background: var(--surface-2); }
-.quick-btn .qi { width: 36px; height: 36px; border-radius: 10px; background: #e3f6ea; color: var(--bt); display: grid; place-items: center; font-size: 15px; }
-.quick-btn.primary { background: linear-gradient(135deg, #3fe07f, #19c45e); border-color: transparent; color: var(--brand-dark); }
-.quick-btn.primary .qi { background: rgba(255,255,255,.5); color: var(--brand-dark); }
-.hero-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 22px; max-width: 640px; }
-.stat-box { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 12px 8px; text-align: center; }
-.stat-box strong { display: block; font-size: 24px; font-weight: 800; color: var(--bt); }
-.stat-box span { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
-
-/* ================= SECTIONS ================= */
-.section { padding: 26px 0; }
-.section-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
-.section-head h2 { font-size: clamp(1.4rem, 3vw, 1.9rem); font-weight: 800; letter-spacing: -.3px; }
-.section-head .count { font-size: 13px; color: var(--muted); }
-.eyebrow { color: var(--bt); font-weight: 700; font-size: 13px; letter-spacing: .04em; margin-bottom: 4px; display: block; }
-.filter-panel { background: #fff; box-shadow: 0 2px 10px rgba(20,100,50,.07); border-radius: var(--radius); padding: 14px; margin-bottom: 16px; }
-.filter-row { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
-.filter-row::-webkit-scrollbar { display: none; }
-.filter-panel .lbl { display: block; font-size: 13px; font-weight: 700; color: var(--muted); margin: 10px 0 6px; }
-.filter-panel .lbl:first-child { margin-top: 0; }
-.chip { background: #fff; color: var(--ink); padding: 7px 14px; border-radius: 999px; border: 1px solid var(--line); font-size: 13px; font-weight: 600; white-space: nowrap; }
-.chip:hover { border-color: var(--brand); }
-.chip.active { background: var(--brand); color: var(--brand-dark); border-color: var(--brand); }
-
-/* ================= BIKE CARDS ================= */
-.bike-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
-.bike-card { background: #fff; box-shadow: 0 2px 10px rgba(20,100,50,.07); border-radius: var(--radius); overflow: hidden; display: flex; flex-direction: column; transition: transform .18s, box-shadow .18s; }
-.bike-card:hover { transform: translateY(-3px); box-shadow: 0 14px 28px rgba(20,100,50,.16); }
-.bike-card .thumb { height: 180px; display: grid; place-items: center; background: linear-gradient(135deg, #e2f7ea, #b8ebcc); position: relative; color: #fff; font-size: 56px; cursor: pointer; overflow: hidden; }
-.bike-card .thumb img { width: 100%; height: 100%; object-fit: contain; background: #fff; padding: 8px; transition: transform 0.3s; }
-.bike-card .thumb:hover img { transform: scale(1.05); }
-.bike-card .range-badge { position: absolute; left: 10px; bottom: 10px; background: var(--accent); color: #071b10; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; }
-.bike-card .body { padding: 14px 16px 16px; display: flex; flex-direction: column; flex: 1; }
-.bike-card .brandline { font-size: 11px; font-weight: 800; color: var(--bt); letter-spacing: .1em; text-transform: uppercase; }
-.bike-card h3 { font-size: 18px; font-weight: 800; margin-top: 4px; line-height: 1.25; word-break: break-word; }
-.bike-card .price { font-size: 24px; font-weight: 800; margin-top: 10px; line-height: 1; }
-.bike-card .price small { font-size: 11px; color: var(--muted); font-weight: 600; display: block; margin-bottom: 3px; }
-.bike-card .btns { display: grid; grid-template-columns: 1fr; gap: 6px; margin-top: auto; padding-top: 15px; }
-.bike-card .btns button { border-radius: 10px; padding: 10px; font-size: 13px; font-weight: 700; }
-.btn-primary { background: var(--brand); color: var(--brand-dark); }
-.btn-outline { border: 1px solid var(--line); color: var(--ink); }
-.spec-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 8px 0; margin: 12px 0; text-align: center; font-size: 12px; }
-.spec-row b { display: block; } .spec-row small { color: var(--muted); font-size: 10px; }
-
-/* ================= SHOWROOM CARDS & BADGES ================= */
-.showroom-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
-.sr-card { background: #fff; box-shadow: 0 2px 10px rgba(20,100,50,.07); border-radius: var(--radius); padding: 16px; display: flex; flex-direction: column; gap: 8px; position: relative; }
-.sr-card.near { border-color: var(--brand); }
-.sr-card .brand-tag { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; background: #e3f6ea; color: var(--bt); border-radius: 999px; font-size: 11px; font-weight: 700; align-self: flex-start; }
-.brand-tag.ok { background: #fff; border: 1px solid var(--brand); color: var(--brand); }
-.sr-card h3 { font-size: 16px; font-weight: 800; line-height: 1.3; word-break: break-word; }
-.sr-card .sr-area { color: var(--bt); font-weight: 700; font-size: 13px; }
-.sr-card .dist { background: var(--surface-2); color: var(--ink); padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
-.sr-card .sr-line { display: flex; gap: 8px; font-size: 13px; color: var(--muted); align-items: flex-start; }
-.sr-card .sr-line i { color: var(--brand); margin-top: 2px; flex-shrink: 0; font-style: normal; }
-.sr-card .sr-line a { color: var(--ink); font-weight: 700; word-break: break-word; }
-.sr-card .sr-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
-.sr-card .sr-actions a { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 9px; border-radius: 10px; font-size: 13px; font-weight: 700; }
-.sr-card .sr-actions .dir { background: var(--brand); color: var(--brand-dark); }
-.sr-card .sr-actions .call { background: #fff; color: var(--ink); border: 1px solid var(--line); }
-.sr-card .sr-actions .wa { grid-column: 1/-1; background: #e3f6ea; color: var(--bt); }
-
-/* ================= MAP ================= */
-.map-box { height: 440px; border-radius: var(--radius); overflow: hidden; position: relative; border: 1px solid var(--line); }
-#map { width: 100%; height: 100%; }
-.ev-pin{background:none;border:none}
-.ev-pin .dot{width:30px;height:30px;border-radius:50%;border:2.5px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;color:#fff;font:700 11px Inter,sans-serif;overflow:hidden}
-.ev-pin .dot img{width:100%;height:100%;object-fit:contain;background:#fff}
-.ev-pin .lbl{display:none;position:absolute;top:32px;left:50%;transform:translateX(-50%);background:#fff;color:var(--ink);font:700 11px Inter,sans-serif;padding:1px 7px;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.3);white-space:nowrap}
-.show-labels .ev-pin .lbl{display:block}
-.legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:10px;font-size:12px;color:var(--muted)}
-.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px}
-.ev-pin .dot.lg{width:40px;height:40px;border-radius:10px}
-.ev-pin .dot.lg+.lbl{top:42px}
-.marker-cluster-small,.marker-cluster-medium,.marker-cluster-large{background:rgba(25,196,94,.35)}
-.marker-cluster-small div,.marker-cluster-medium div,.marker-cluster-large div{background:#19c45e;color:#06280f;font-weight:800}
-
-/* ================= MODALS & ADMIN ================= */
-.modal-overlay { display: none; position: fixed; inset: 0; background: rgba(15,40,28,.55); backdrop-filter: blur(6px); z-index: 2000; overflow-y: auto; padding: 16px 12px; }
-.modal-overlay.show { display: flex; align-items: flex-start; justify-content: center; }
-.modal-content { background: #fff; box-shadow: 0 2px 10px rgba(20,100,50,.07); border-radius: var(--radius); width: 100%; max-width: 920px; overflow: hidden; position: relative; margin: auto; padding: 30px; animation: modalIn .25s ease; }
-@keyframes modalIn { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: none; } }
-.modal-close { position: absolute; right: 14px; top: 14px; width: 38px; height: 38px; border-radius: 50%; background: #e3f6ea; color: var(--ink); display: grid; place-items: center; font-size: 16px; font-weight: 800; z-index: 5; }
-.modal-close:hover { background: #cfeedb; }
-.admin-input { width: 100%; padding: 12px; margin-bottom: 12px; border-radius: 8px; border: 1px solid var(--line); background: #fff; color: var(--ink); }
-.fb-title { color: var(--brand); font-weight: 800; margin-bottom: 12px; }
-.fb-msg { font-size: 13px; color: var(--accent); min-height: 18px; margin: 6px 0; text-align: center; }
-.fb-btn { display: block; width: 100%; padding: 12px; border-radius: 8px; font-weight: 700; margin-top: 10px; }
-.fb-lbl { display: block; font-size: 12px; font-weight: 700; color: var(--muted); margin: 4px 0; }
-.fb-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: var(--surface-2); padding: 10px; margin-top: 6px; border-radius: 8px; font-size: 14px; }
-.fb-row button { padding: 6px 12px; border-radius: 8px; font-size: 12px; font-weight: 700; }
-.m-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 14px 0; }
-.m-stats div { background: var(--surface-2); border-radius: 12px; padding: 8px 10px; font-size: 14px; font-weight: 800; }
-.m-stats small { display: block; color: var(--muted); font-size: 11px; font-weight: 600; }
-.modal-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
-.modal-actions a { flex: 1; min-width: 130px; text-align: center; padding: 11px; border-radius: 10px; font-weight: 700; border: 1px solid var(--line); }
-.modal-actions .p { background: var(--brand); color: #071b10; border-color: var(--brand); }
-.empty { padding: 40px 16px; text-align: center; color: var(--muted); border: 1px dashed var(--line); border-radius: var(--radius); }
-.toast { position: fixed; bottom: 24px; left: 50%; transform: translate(-50%, 120px); background: #e3f6ea; color: var(--bt); padding: 10px 18px; border-radius: 999px; font-weight: 700; font-size: 13px; border: 1px solid var(--brand); z-index: 3000; transition: transform .3s; }
-.toast.show { transform: translate(-50%, 0); }
-
-/* ================= FOOTER & FAB ================= */
-.footer { background: #e3f6ea; border-top: 1px solid var(--line); padding: 30px 0 20px; margin-top: 30px; text-align: center; }
-.footer p { color: var(--muted); font-size: 13px; }
-.wa-fab { position: fixed; bottom: 20px; right: 20px; background: #25D366; width: 60px; height: 60px; border-radius: 50%; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 10px rgba(0,0,0,0.3); z-index: 4000; transition: transform 0.2s; }
-.wa-fab:hover { transform: scale(1.1); }
-.wa-fab { z-index: 900; }
-body:has(.modal-overlay.show) .wa-fab { display: none; }
-.faq { display: grid; gap: 8px; max-width: 820px; }
-.faq details { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 12px 16px; }
-.faq summary { font-weight: 700; cursor: pointer; }
-.faq p { color: var(--muted); margin-top: 8px; max-width: 70ch; }
-.faq p a, .flinks a { color: var(--bt); font-weight: 700; text-decoration: underline; }
-.eco-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
-.eco-card { display: flex; flex-direction: column; gap: 4px; background: #fff; border: 1px solid var(--line); border-left: 5px solid var(--brand); border-radius: 14px; padding: 16px; }
-.eco-card b { font-size: 16px; } .eco-card span { color: var(--muted); font-size: 13px; }
-.eco-card:hover { background: var(--surface-2); }
-.sites { position: relative; }
-.sites summary { list-style: none; cursor: pointer; background: var(--surface-2); border: 1px solid var(--line); color: var(--bt); padding: 6px 12px; border-radius: 8px; font-weight: 700; font-size: 13px; white-space: nowrap; }
-.sites summary::-webkit-details-marker { display: none; }
-.sites div { position: absolute; right: 0; top: 40px; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 24px rgba(20,100,50,.15); min-width: 170px; padding: 6px; z-index: 1100; }
-.sites div a { display: block; padding: 9px 12px; border-radius: 8px; font-weight: 600; font-size: 14px; }
-.sites div a:hover { background: var(--surface-2); }
-.flinks { display: flex; justify-content: center; gap: 18px; flex-wrap: wrap; margin-bottom: 10px; }
-.logo { flex: 0 0 auto; } .logo img { max-width: none; }
-.sites summary { width: 40px; height: 40px; padding: 0; display: grid; place-items: center; border-radius: 11px; }
-.sites div { min-width: 200px; }
-.sites div a { display: flex; align-items: center; gap: 10px; }
-.si { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; flex: none; }
-.si svg { width: 18px; height: 18px; }
-@media (max-width: 480px) {
-  .logo img { height: 38px !important; }
-  .header-actions { gap: 6px; }
-  .icon-btn, .sites summary { width: 36px; height: 36px; }
-  .lang-btn { padding: 6px 9px; }
+const chip = (act, v, label, on) => `<button class="chip ${on?'active':''}" data-act="${act}" data-v="${esc(v)}">${esc(label)}</button>`;
+function renderChips(){
+  const brands = ['all', ...new Set(bikes.map(b=>b.brand))].sort((a,b)=>a==='all'?-1:b==='all'?1:a.localeCompare(b));
+  $('brandChips').innerHTML = brands.map(b=>chip('brand',b,b==='all'?L('সব ব্র্যান্ড','All brands'):b,st.brand===b)).join('');
+  $('priceChips').innerHTML = PRICES.map(([v,b,e])=>chip('price',v,L(b,e),st.price===v)).join('');
+  $('typeChips').innerHTML = TYPES.filter(([v])=>v==='all'||bikes.some(b=>b.type===v)).map(([v,b,e])=>chip('type',v,L(b,e),st.type===v)).join('');
+  const divs = ['all', ...new Set(showrooms.map(s=>s.division).filter(Boolean))].sort((a,b)=>a==='all'?-1:b==='all'?1:a.localeCompare(b));
+  $('divChips').innerHTML = divs.map(d=>chip('div',d,d==='all'?L('সব বিভাগ','All divisions'):d,st.div===d)).join('');
 }
-.legend span[data-act] { cursor: pointer; padding: 5px 11px; border: 1px solid var(--line); border-radius: 999px; background: #fff; user-select: none; }
-.legend span[data-act].on { border-color: var(--bt); color: var(--bt); font-weight: 700; background: var(--surface-2); }
-.legend.has-sel span[data-act]:not(.on) { opacity: .5; }
+function renderBikes(){
+  const q = st.q.toLowerCase();
+  const list = bikes.filter(b => (st.brand==='all'||b.brand===st.brand) && (st.type==='all'||b.type===st.type) && priceOk(b.price) && (!q || `${b.brand} ${b.name}`.toLowerCase().includes(q))).sort((a,b)=>a.price-b.price);
+  $('resultCount').textContent = nf(list.length) + L('টি মডেল',' models');
+  $('bikeGrid').innerHTML = list.length ? list.map(b => `<article class="bike-card">
+    <div class="thumb" data-act="open" data-v="${esc(b.id)}">${safeImg(b.image)?`<img src="${safeImg(b.image)}" alt="${esc(b.name)}" loading="lazy">`:'🏍️'}<span class="range-badge">${nf(b.range)} ${L('কিমি','km')}</span></div>
+    <div class="body"><div class="brandline">${esc(b.brand)}</div><h3>${esc(b.name)}</h3>
+      <div class="price"><small>${L('আনুমানিক দাম','Est. price')}</small>${tk(b.price)}</div>
+      <div class="spec-row"><div><b>${nf(b.range)} ${L('কিমি','km')}</b><small>${L('রেঞ্জ','Range')}</small></div><div><b>${nf(b.speed)}</b><small>${L('টপ স্পিড','Top speed')}</small></div><div><b>${nf(b.motor)}W</b><small>${L('মোটর','Motor')}</small></div></div>
+      <div class="btns"><button class="btn-primary" data-act="open" data-v="${esc(b.id)}">${L('বিস্তারিত','Details')}</button></div></div></article>`).join('')
+    : `<div class="empty" style="grid-column:1/-1">${L('কোনো মডেল মেলেনি। ফিল্টার বদলে দেখুন।','No models found. Try changing filters.')}</div>`;
+}
+const msgFor = b => 'আসসালামু আলাইকুম, আমি evbike.bd থেকে আপনাদের শোরুমের তথ্য পেয়েছি। ' + (b ? `${b.brand} ${b.name} (সাইটে দেখানো দাম ৳${(+b.price).toLocaleString('en-US')}) সম্পর্কে জানতে চাই। বাইকটি কি স্টকে আছে? বিস্তারিত: https://evbike.bd/#bike-${b.id}` : 'আপনাদের ইভি বাইকগুলো সম্পর্কে জানতে চাই।');
+const ld = (s, b) => `data-brand="${esc(s.brand)}" data-dealer="${esc(s.name)}" data-area="${esc(s.area)}" data-bike="${b ? esc(b.brand + ' ' + b.name) : ''}"`;
+const srCard = (s, b) => `<article class="sr-card ${s._d!=null&&s._d<15?'near':''}">
+  <div style="display:flex;gap:6px;flex-wrap:wrap"><span class="brand-tag">${esc(s.brand)} • ${esc(s.division)}</span>${s.verified?`<span class="brand-tag ok">✓ ${L('যাচাইকৃত','Verified')}</span>`:''}</div>
+  <h3>${esc(s.name)}</h3><div class="sr-area">${esc(s.area)} ${s._d!=null?`<span class="dist">≈ ${s._d.toFixed(1)} ${L('কিমি','km')}</span>`:''}</div>
+  <div class="sr-line"><i>📍</i><span>${esc(s.address)}</span></div>
+  ${s.phone?`<div class="sr-line"><i>📞</i><a href="${tel(s.phone)}">${esc(s.phone)}</a></div>`:''}
+  <div class="sr-actions"><a class="dir" data-lead="dir" ${ld(s,b)} href="${dir(s)}" target="_blank" rel="noopener">🧭 Direction</a>${s.phone?`<a class="call" data-lead="call" ${ld(s,b)} href="${tel(s.phone)}">📞 ${L('কল','Call')}</a>`:''}${wa(s.phone,msgFor(b))?`<a class="wa" data-lead="wa" ${ld(s,b)} href="${wa(s.phone,msgFor(b))}" target="_blank" rel="noopener">💬 WhatsApp</a>`:''}</div></article>`;
+const dist = (a,b,c,d) => { const r=x=>x*Math.PI/180, h=Math.sin(r(c-a)/2)**2+Math.cos(r(a))*Math.cos(r(c))*Math.sin(r(d-b)/2)**2; return 12742*Math.asin(Math.sqrt(h)); };
+
+const brandColor = b => { let h = 0; for(const c of b) h = (h*31 + c.charCodeAt(0)) % 360; return `hsl(${h} 65% 38%)`; };
+const initials = b => b.replace(/[^A-Za-z0-9 ]/g,'').split(' ').filter(Boolean).map(w=>w[0]).join('').slice(0,2).toUpperCase() || '?';
+function pinIcon(s){
+  const logo = typeof BRAND_LOGOS !== 'undefined' && BRAND_LOGOS[s.brand], ini = esc(initials(s.brand));
+  const inner = logo ? `<img src="${esc(logo)}" alt="" onerror="this.replaceWith(document.createTextNode('${ini}'))">` : ini;
+  const z = logo ? 40 : 30;
+  return L_.divIcon({className:'ev-pin', html:`<span class="dot ${logo?'lg':''}" style="background:${brandColor(s.brand)}">${inner}</span><span class="lbl">${esc(s.brand)}</span>`, iconSize:[z,z], iconAnchor:[z/2,z/2], popupAnchor:[0,-z/2]});
+}
+
+let map, layer;
+function renderShowrooms(){
+  let l = showrooms.filter(s => st.div==='all' || s.division===st.div);
+  if(st.loc) l = l.map(s=>({...s,_d:dist(st.loc.lat,st.loc.lng,s.lat,s.lng)})).sort((a,b)=>a._d-b._d);
+  $('showroomCount').textContent = nf(l.length) + L('টি শোরুম',' showrooms');
+  $('showroomGrid').innerHTML = l.slice(0, st.limit).map(s=>srCard(s)).join('') || `<div class="empty">${L('কোনো শোরুম নেই','No showrooms')}</div>`;
+  $('moreBtn').style.display = l.length > st.limit ? 'block' : 'none';
+  layer.clearLayers();
+  l.filter(s => !st.mapBrand || s.brand === st.mapBrand).forEach(s => { if(isFinite(s.lat)&&isFinite(s.lng)) L_.marker([s.lat,s.lng],{icon:pinIcon(s)}).bindPopup(`<b>${esc(s.name)}</b><br>${esc(s.address)}<br><a href="${dir(s)}" target="_blank" rel="noopener">Direction</a>${s.phone?`<a href="${tel(s.phone)}">Call</a>`:''}${wa(s.phone)?`<a href="${wa(s.phone)}" target="_blank" rel="noopener">WhatsApp</a>`:''}`).addTo(layer); });
+  if(st.mapBrand){ try{ map.fitBounds(layer.getBounds().pad(.2)); }catch{} }
+}
+function renderLegend(){
+  const lg = $('mapLegend'); if(!lg) return;
+  lg.classList.toggle('has-sel', !!st.mapBrand);
+  lg.innerHTML = [...new Set(showrooms.map(s=>s.brand))].sort().map(b=>`<span data-act="legend" data-v="${esc(b)}" class="${st.mapBrand===b?'on':''}"><i style="background:${brandColor(b)}"></i>${esc(b)}</span>`).join('');
+}
+function renderAll(){
+  renderLegend(); renderChips(); renderBikes(); renderShowrooms(); renderBanner();
+  $('statBikes').textContent = nf(bikes.length)+'+'; $('statBrands').textContent = nf(new Set(bikes.map(b=>b.brand)).size)+'+'; $('statShowrooms').textContent = nf(showrooms.length)+'+';
+}
+
+function openBike(id){
+  const b = bikes.find(x=>x.id===id); if(!b) return;
+  track('view',{brand:b.brand,bike:b.brand+' '+b.name});
+  let l = showrooms.filter(s => s.brand.includes(b.brand) || b.brand.includes(s.brand));
+  if(st.loc) l = l.map(s=>({...s,_d:dist(st.loc.lat,st.loc.lng,s.lat,s.lng)})).sort((a,c)=>a._d-c._d);
+  const desc = b.desc || L(`${b.brand} ${b.name} — ${nf(b.range)} কিমি রেঞ্জ ও ${nf(b.speed)} কিমি/ঘণ্টা টপ স্পিড। শোরুমে টেস্ট রাইড নিয়ে দাম, স্টক ও ওয়ারেন্টি লিখিতভাবে নিশ্চিত করুন।`, `${b.brand} ${b.name} — ${nf(b.range)} km range and ${nf(b.speed)} km/h top speed. Take a test ride and confirm price, stock and warranty in writing.`);
+  const msg = encodeURIComponent(`Hi, I want to know about ${b.brand} ${b.name}`);
+  $('bikeModalBody').innerHTML = `<button class="modal-close" data-act="close">✕</button>
+    ${safeImg(b.image)?`<img src="${safeImg(b.image)}" alt="${esc(b.name)}" style="border-radius:12px;margin-bottom:14px">`:''}
+    <span style="color:var(--brand);font-weight:800">${esc(b.brand)} • ${esc(typeName(b.type))}</span>
+    <h2 style="font-size:26px;font-weight:800">${esc(b.name)}</h2><div style="font-size:26px;font-weight:800;margin-top:6px">${tk(b.price)}</div>
+    <div class="m-stats"><div><small>${L('রেঞ্জ','Range')}</small>${nf(b.range)} ${L('কিমি','km')}</div><div><small>${L('টপ স্পিড','Top speed')}</small>${nf(b.speed)}</div><div><small>${L('মোটর','Motor')}</small>${nf(b.motor)}W</div><div><small>${L('ধরন','Type')}</small>${esc(typeName(b.type))}</div></div>
+    <p style="color:var(--muted);white-space:pre-line">${esc(desc)}</p>
+    <div class="modal-actions"><a class="p" href="https://evcharger.bd" target="_blank" rel="noopener">🔌 ${L('এই বাইকের চার্জার দেখুন','Find a charger')}</a></div>
+    <h4>${esc(b.brand)} ${L('-এর শোরুম',' showrooms')} (${nf(l.length)})</h4>
+    <div class="showroom-grid">${l.slice(0,6).map(s=>srCard(s,b)).join('') || `<div class="empty">${L('এই ব্র্যান্ডের শোরুম এখনো তালিকায় নেই','No showrooms listed for this brand yet')}</div>`}</div>`;
+  $('bikeModal').classList.add('show'); document.body.style.overflow='hidden';
+}
+const closeAll = () => { document.querySelectorAll('.modal-overlay').forEach(m=>m.classList.remove('show')); document.body.style.overflow=''; };
+
+function nearMe(){
+  if(st.loc){ st.loc=null; $('nearBanner').classList.remove('show'); return renderShowrooms(); }
+  if(!navigator.geolocation) return toast(L('এই ব্রাউজারে লোকেশন সাপোর্ট নেই','Location is not supported'));
+  toast(L('অবস্থান খোঁজা হচ্ছে…','Finding your location…'));
+  navigator.geolocation.getCurrentPosition(p => {
+    st.loc = {lat:p.coords.latitude, lng:p.coords.longitude}; st.limit = 24;
+    $('nearBanner').classList.add('show'); map.setView([st.loc.lat,st.loc.lng], 11); renderShowrooms();
+    $('showrooms').scrollIntoView({behavior:'smooth'});
+  }, () => toast(L('লোকেশনের অনুমতি পাওয়া যায়নি','Location permission denied')), {timeout:10000});
+}
+
+// Event Listeners
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-act]'); if(!t) return;
+  const a = t.dataset.act, v = t.dataset.v;
+  if(a==='close'){ if(t.classList.contains('modal-overlay') && e.target!==t) return; return closeAll(); }
+  if(a==='brand'||a==='price'||a==='type'){ st[a]=v; renderChips(); return renderBikes(); }
+  if(a==='div'){ st.div=v; st.limit=24; renderChips(); return renderShowrooms(); }
+  if(a==='legend'){ st.mapBrand = st.mapBrand===v ? '' : v; renderLegend(); return renderShowrooms(); }
+  if(a==='more'){ st.limit+=24; return renderShowrooms(); }
+  if(a==='banner'){ st.brand = v; renderChips(); renderBikes(); return $('bikes').scrollIntoView({behavior:'smooth'}); }
+  if(a==='bn-prev') return bnNext(-1);
+  if(a==='bn-next') return bnNext(1);
+  if(a==='open') return openBike(v);
+  if(a==='near') return nearMe();
+  if(a==='goto') return $(t.dataset.id).scrollIntoView({behavior:'smooth'});
+  if(a==='lang'){ lang = lang==='bn'?'en':'bn'; try{ localStorage.setItem('lang',lang); }catch{} applyLang(); }
+  if(a==='open-listing'){ $('listingModal').classList.add('show'); document.body.style.overflow='hidden'; }
+});
+document.addEventListener('keydown', e => { if(e.key==='Escape') closeAll(); });
+$('searchInput').addEventListener('input', e => { st.q=e.target.value.trim(); renderBikes(); });
+$('searchForm').addEventListener('submit', e => { e.preventDefault(); $('bikes').scrollIntoView({behavior:'smooth'}); });
+
+// 5-click Admin Access
+let clicks=0, timer; 
+$('mainLogo').addEventListener('click', e => { clicks++; clearTimeout(timer); if(clicks>=5){ e.preventDefault(); clicks=0; $('adminModal').classList.add('show'); } else timer=setTimeout(()=>clicks=0,2000); });
+
+// Listing Form Submit
+$('listingForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = e.target.querySelector('button[type="submit"]');
+    const msg = $('lsMsg');
+    btn.disabled = true; msg.textContent = 'Submitting...'; msg.style.color = 'var(--muted)';
+    try {
+        await submitListing({
+            name: $('lsName').value, brand: $('lsBrand').value, phone: $('lsPhone').value,
+            address: $('lsAddress').value, area: $('lsArea').value, division: $('lsDivision').value
+        });
+        msg.textContent = 'Successfully submitted! Pending admin approval.'; msg.style.color = 'var(--brand)';
+        e.target.reset();
+        setTimeout(() => closeAll(), 3000);
+    } catch (err) {
+        msg.textContent = 'Error: ' + err.message; msg.style.color = 'var(--danger)';
+        btn.disabled = false;
+    }
+});
+
+// ---- Brand banner, lead tracking, deep links ----
+let banners = {};
+function renderBanner(){
+  const el = $('brandBanner'); if(!el) return;
+  const by = {}; bikes.forEach(b => (by[b.brand] ||= []).push(b));
+  const list = Object.keys(by).filter(k => !(banners[k] && banners[k].hidden)).sort((a,b) => by[b].length - by[a].length || a.localeCompare(b));
+  el.innerHTML = list.map(k => {
+    const items = by[k], min = Math.min(...items.map(i => i.price)), cfg = banners[k] || {};
+    const img = safeImg(cfg.image) || safeImg((items.find(i => safeImg(i.image)) || {}).image);
+    const logo = typeof BRAND_LOGOS !== 'undefined' && BRAND_LOGOS[k];
+    return `<div class="bn-slide" data-act="banner" data-v="${esc(k)}" style="--c:${brandColor(k)}">${img ? `<img class="bn-img" src="${img}" alt="${esc(k)}" loading="lazy">` : ''}<div class="bn-txt">${logo ? `<img class="bn-logo" src="${esc(logo)}" alt="">` : ''}<h3>${esc(cfg.title || k)}</h3><p>${nf(items.length)} ${L('টি মডেল','models')} • ${L('দাম শুরু','From')} ${tk(min)}</p><span class="bn-btn">${L('সব বাইক দেখুন','View all bikes')} →</span></div></div>`;
+  }).join('');
+}
+let bnPause = 0;
+const bnNext = d => { const t = $('brandBanner'); if(!t) return; const w = t.clientWidth; if(d > 0 && t.scrollLeft + w >= t.scrollWidth - 4) t.scrollTo({left:0, behavior:'smooth'}); else t.scrollBy({left:d*w, behavior:'smooth'}); };
+setInterval(() => { if(!document.hidden && Date.now() > bnPause) bnNext(1); }, 5000);
+$('brandBanner').addEventListener('touchstart', () => { bnPause = Date.now() + 8000; }, {passive:true});
+$('brandBanner').addEventListener('mouseenter', () => { bnPause = Date.now() + 8000; });
+
+const dayStr = () => new Date(Date.now() + 216e5).toISOString().slice(0, 10);
+function track(type, d){
+  try { const k = `ld:${dayStr()}:${type}:${d.dealer || d.bike}`; if(localStorage.getItem(k)) return; localStorage.setItem(k, '1'); } catch {}
+  logLead({type, brand:d.brand || '', bike:d.bike || '', dealer:d.dealer || '', area:d.area || '', day:dayStr()});
+}
+document.addEventListener('click', e => { const a = e.target.closest('[data-lead]'); if(a) track(a.dataset.lead, a.dataset); }, true);
+
+const route = () => {
+  const h = location.hash;
+  if(h.startsWith('#bike-')) openBike(decodeURIComponent(h.slice(6)));
+  else if(h === '#list'){ $('listingModal').classList.add('show'); document.body.style.overflow = 'hidden'; }
+};
+window.addEventListener('hashchange', route);
+
+// Init
+const L_ = window.L;
+$('year').textContent = new Date().getFullYear();
+map = L_.map('map',{center:[23.8,90.4],zoom:7,minZoom:6,maxBounds:[[19.5,86.5],[28,94.5]],maxBoundsViscosity:.9}); L_.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map); layer = (L_.markerClusterGroup ? L_.markerClusterGroup({maxClusterRadius:50,showCoverageOnHover:false}) : L_.layerGroup()).addTo(map);
+const labels = () => $('map').classList.toggle('show-labels', map.getZoom() >= 9); map.on('zoomend', labels); labels();
+const refresh = async () => { const r = await loadRemote(); bikes = merge(BIKES, r.bikes); banners = r.banners || {}; if(r.showrooms.length){ const k = s => s.brand+'|'+s.name; showrooms = [...new Map([...SHOWROOMS, ...r.showrooms].map(s => [k(s), s])).values()]; } renderAll(); };
+initAdmin({getBikes: () => bikes, refresh});
+applyLang(); refresh().then(route);
