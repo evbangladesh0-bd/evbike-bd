@@ -1,7 +1,7 @@
 // firebase.js
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
-import { getFirestore, collection, getDocs, getDoc, doc, updateDoc, deleteDoc, addDoc, setDoc, query, where } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
-import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+import { getFirestore, collection, getDocs, getDoc, doc, updateDoc, deleteDoc, addDoc, setDoc, query, where, writeBatch } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, createUserWithEmailAndPassword } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
 
 const firebaseConfig = {
     apiKey: "AIzaSyB1KRjfU1QYuVN6GCNAUybmNPpE8Qd_23E",
@@ -15,10 +15,11 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
 const auth = getAuth(app);
+export { db, auth };
 
 // ডেটা লোড
 export async function loadRemote(){
-    let bikes = [], showrooms = [], banners = {};
+    let bikes = [], showrooms = [], banners = {}, offers = [];
     try {
         const bSnap = await getDocs(collection(db, "bikes"));
         bSnap.forEach(d => bikes.push({id: d.id, ...d.data()}));
@@ -26,7 +27,8 @@ export async function loadRemote(){
         sSnap.forEach(d => showrooms.push({id: d.id, ...d.data()}));
     } catch(e) { console.log("Firebase Load Error", e); }
     try { const c = await getDoc(doc(db, "config", "banners")); if (c.exists()) banners = c.data().items || {}; } catch (e) {}
-    return { bikes, showrooms, banners };
+    try { (await getDocs(query(collection(db, "offers"), where("status", "==", "approved")))).forEach(d => offers.push({ id: d.id, ...d.data() })); } catch (e) {}
+    return { bikes, showrooms, banners, offers };
 }
 
 // ---- Lead tracking + image upload ----
@@ -63,8 +65,8 @@ const $ = id => document.getElementById(id);
 const content = () => $('adminContent');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
-export function initAdmin({ getBikes, refresh }) {
-    ctx = { getBikes, refresh };
+export function initAdmin({ getBikes, getShowrooms, refresh }) {
+    ctx = { getBikes, getShowrooms, refresh };
     $('admLoginBtn').addEventListener('click', async () => {
         try { await signInWithEmailAndPassword(auth, $('admEmail').value, $('admPass').value); }
         catch (e) { $('admMsg').textContent = e.message; }
@@ -74,6 +76,8 @@ export function initAdmin({ getBikes, refresh }) {
     $('tabRequests').addEventListener('click', renderAdminRequests);
     $('tabBanners').addEventListener('click', renderAdminBanners);
     $('tabStats').addEventListener('click', renderAdminStats);
+    $('tabOffers').addEventListener('click', renderAdminOffers);
+    $('tabDealers').addEventListener('click', renderAdminDealers);
     onAuthStateChanged(auth, user => {
         const on = !!user;
         $('adminLogin').style.display = on ? 'none' : 'block';
@@ -95,18 +99,19 @@ window.editBike = function (id) {
     const f = (k, label, type = 'text') => `<label class="fb-lbl">${label}</label><input class="admin-input" id="eb_${k}" type="${type}" value="${esc(b[k])}">`;
     content().innerHTML = `${f('brand', 'Brand')}${f('name', 'Name')}${f('price', 'Price (৳)', 'number')}${f('range', 'Range (km)', 'number')}${f('speed', 'Top speed (km/h)', 'number')}${f('motor', 'Motor (W)', 'number')}
         <label class="fb-lbl">Type</label><select class="admin-input" id="eb_type">${['Scooter', 'Sport', 'Motorcycle'].map(t => `<option ${b.type === t ? 'selected' : ''}>${t}</option>`).join('')}</select>
-        ${f('image', 'Image (upload or https:// link)')}<input type="file" accept="image/*" onchange="upImg('eb_image',this)" class="admin-input">
+        ${f('image', 'Image (upload or https:// link)')}<input type="file" accept="image/*" onchange="upImg('eb_image',this,'eb')" class="admin-input">${posCtl('eb', b.image, b.imgPos, b.imgFit, '2/1')}
         <label class="fb-lbl">Description</label><textarea class="admin-input" id="eb_desc" rows="3">${esc(b.desc)}</textarea>
         <button class="btn-primary fb-btn" onclick="saveBike('${esc(id)}')">Save</button>
         <button class="btn-outline fb-btn" onclick="renderAdminBikes()">Cancel</button>
         ${id ? `<button class="btn-outline fb-btn" style="color:var(--danger)" onclick="hideBike('${esc(id)}')">এই বাইক লুকান</button>` : ''}
         <p class="fb-msg" id="ebMsg"></p>`;
+    prevImg('eb', b.image);
 };
 
 window.saveBike = async function (id) {
     const v = k => $('eb_' + k).value.trim();
     const data = { brand: v('brand'), name: v('name'), type: v('type'), image: v('image'), desc: v('desc'),
-        price: Number(v('price')), range: Number(v('range')), speed: Number(v('speed')), motor: Number(v('motor')) };
+        price: Number(v('price')), range: Number(v('range')), speed: Number(v('speed')), motor: Number(v('motor')), imgPos: readPos('eb').pos, imgFit: readPos('eb').fit };
     if (!data.brand || !data.name || !(data.price > 0)) return $('ebMsg').textContent = 'Brand, name ও price দিন';
     if (data.image && !/^(https:\/\/|\/img\/)/.test(data.image)) return $('ebMsg').textContent = 'ছবি আপলোড করুন বা https:// লিংক দিন';
     try {
@@ -166,8 +171,8 @@ window.deleteReq = async function (id) {
 };
 
 // ---- Image upload (R2) ----
-window.upImg = async function (id, input) {
-    try { $(id).value = await uploadImage(input.files[0]); } catch (e) { alert(e.message); }
+window.upImg = async function (id, input, pre) {
+    try { const u = await uploadImage(input.files[0]); $(id).value = u; if (pre) prevImg(pre, u); } catch (e) { alert(e.message); }
 };
 
 // ---- Banners tab ----
@@ -181,16 +186,17 @@ function drawBanners() {
     bnBrands = [...new Set(ctx.getBikes().map(b => b.brand))].sort();
     content().innerHTML = `<p class="fb-lbl">প্রতিটি ব্র্যান্ডের ব্যানার ছবি দিন (প্রস্তাবিত ১২০০×৫০০)। ছবি না দিলে বাইকের ছবি বা লোগো দেখাবে।</p>` +
         bnBrands.map((k, i) => { const c = bn[k] || {}; return `<div class="fb-row" style="flex-direction:column;align-items:stretch;gap:6px"><b>${esc(k)}</b>
-            ${c.image ? `<img src="${esc(c.image)}" style="max-height:80px;object-fit:cover;border-radius:8px">` : ''}
+            ${posCtl('bn' + i, c.image, c.pos, c.fit, '12/5')}
             <input type="file" accept="image/*" onchange="bnUp(${i},this)" class="admin-input">
             <input class="admin-input" placeholder="Title (optional)" value="${esc(c.title)}" onchange="bnSet(${i},'title',this.value)">
             <label><input type="checkbox" ${c.hidden ? 'checked' : ''} onchange="bnSet(${i},'hidden',this.checked)"> ব্যানারে লুকান</label></div>`; }).join('') +
         `<button class="btn-primary fb-btn" onclick="bnSave()">Save banners</button><p class="fb-msg" id="bnMsg"></p>`;
+    bnBrands.forEach((b, i) => prevImg('bn' + i, (bn[b] || {}).image));
 }
 window.bnSet = (i, k, v) => { const b = bnBrands[i]; bn[b] = { ...(bn[b] || {}), [k]: v }; };
-window.bnUp = async (i, input) => { try { bnSet(i, 'image', await uploadImage(input.files[0])); drawBanners(); } catch (e) { alert(e.message); } };
+window.bnUp = async (i, input) => { try { const u = await uploadImage(input.files[0]); syncPos(); bnSet(i, 'image', u); drawBanners(); } catch (e) { alert(e.message); } };
 window.bnSave = async () => {
-    try { await setDoc(doc(db, "config", "banners"), { items: bn }); await ctx.refresh(); $('bnMsg').textContent = 'Saved ✓'; }
+    try { syncPos(); await setDoc(doc(db, "config", "banners"), { items: bn }); await ctx.refresh(); $('bnMsg').textContent = 'Saved ✓'; }
     catch (e) { $('bnMsg').textContent = 'Error: ' + e.message; }
 };
 
@@ -225,3 +231,73 @@ window.dlCsv = () => {
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
     a.download = 'leads-' + $('stMonth').value + '.csv'; a.click();
 };
+
+// ---- Image position controls (bike + banner) ----
+const parsePos = p => { const m = String(p || '').match(/(\d+)%\s+(\d+)%/); return m ? [+m[1], +m[2]] : [50, 50]; };
+function posCtl(pre, url, pos, fit, ratio) {
+    const [x, y] = parsePos(pos);
+    return `<div id="${pre}Prev" style="aspect-ratio:${ratio};background:#e8f5ee;border-radius:10px;overflow:hidden;margin:6px 0"></div>
+    <label class="fb-lbl">← → <input type="range" id="${pre}X" min="0" max="100" value="${x}" oninput="prevImg('${pre}')"></label>
+    <label class="fb-lbl">↑ ↓ <input type="range" id="${pre}Y" min="0" max="100" value="${y}" oninput="prevImg('${pre}')"></label>
+    <label><input type="checkbox" id="${pre}F" ${fit === 'contain' ? 'checked' : ''} onchange="prevImg('${pre}')"> পুরো ছবি দেখান (না কেটে)</label>`;
+}
+window.prevImg = (pre, url) => {
+    const p = $(pre + 'Prev'); if (!p) return; if (url !== undefined) p.dataset.src = url || '';
+    const s = p.dataset.src; p.innerHTML = s ? `<img src="${esc(s)}" style="width:100%;height:100%;object-fit:${$(pre + 'F').checked ? 'contain' : 'cover'};object-position:${$(pre + 'X').value}% ${$(pre + 'Y').value}%">` : '';
+};
+const readPos = pre => ({ pos: $(pre + 'X').value + '% ' + $(pre + 'Y').value + '%', fit: $(pre + 'F').checked ? 'contain' : 'cover' });
+function syncPos() { bnBrands.forEach((b, i) => { if ($('bn' + i + 'X')) { const r = readPos('bn' + i); bn[b] = { ...(bn[b] || {}), pos: r.pos, fit: r.fit }; } }); }
+
+// ---- Dealers tab (import showrooms, create dealer accounts) ----
+async function renderAdminDealers() {
+    const srs = ctx.getShowrooms().filter(s => s.id).sort((a, b) => (a.brand + a.name).localeCompare(b.brand + b.name));
+    let list = ''; try { (await getDocs(collection(db, "dealers"))).forEach(d => { const x = d.data(); list += `<div class="fb-row"><span>${esc(x.email)} → ${esc(x.shopName)}</span></div>`; }); } catch (e) {}
+    content().innerHTML = `<button class="btn-outline fb-btn" onclick="importSr()">Import all showrooms (একবারই)</button>
+        <h4 style="margin:14px 0 6px">নতুন ডিলার অ্যাকাউন্ট</h4>
+        <label class="fb-lbl">শোরুম ${srs.length ? '' : '(আগে Import করুন)'}</label><select id="dlShop" class="admin-input">${srs.map(s => `<option value="${esc(s.id)}">${esc(s.brand)} — ${esc(s.name)} (${esc(s.area)})</option>`).join('')}</select>
+        <label class="fb-lbl">ইমেইল</label><input id="dlEmail" class="admin-input" type="email">
+        <label class="fb-lbl">অস্থায়ী পাসওয়ার্ড (৬+ অক্ষর)</label><input id="dlPass" class="admin-input" type="text">
+        <button class="btn-primary fb-btn" onclick="mkDealer()">অ্যাকাউন্ট বানান</button><p class="fb-msg" id="dlMsg"></p>
+        <h4 style="margin:14px 0 6px">বর্তমান ডিলার</h4>${list || 'এখনো কেউ নেই'}`;
+}
+window.importSr = async () => {
+    const have = new Set(ctx.getShowrooms().filter(s => s.id).map(s => s.brand + '|' + s.name));
+    const todo = SHOWROOMS.filter(s => !have.has(s.brand + '|' + s.name));
+    if (!todo.length) return alert('সব শোরুম আগেই যোগ করা আছে');
+    if (!confirm(todo.length + 'টি শোরুম Firestore-এ যোগ হবে। চালাবেন?')) return;
+    try {
+        for (let i = 0; i < todo.length; i += 400) { const b = writeBatch(db); todo.slice(i, i + 400).forEach(s => b.set(doc(collection(db, "showrooms")), { ...s })); await b.commit(); }
+        await ctx.refresh(); alert('Import সম্পন্ন'); renderAdminDealers();
+    } catch (e) { alert('Error: ' + e.message); }
+};
+window.mkDealer = async () => {
+    const shopId = $('dlShop').value, email = $('dlEmail').value.trim(), pass = $('dlPass').value, sr = ctx.getShowrooms().find(s => s.id === shopId);
+    if (!sr || !email || pass.length < 6) return $('dlMsg').textContent = 'শোরুম, ইমেইল ও ৬+ অক্ষরের পাসওয়ার্ড দিন';
+    try {
+        const sec = initializeApp(firebaseConfig, 'sec' + Date.now()), cred = await createUserWithEmailAndPassword(getAuth(sec), email, pass);
+        await setDoc(doc(db, "dealers", cred.user.uid), { shopId, shopName: sr.name, email });
+        await signOut(getAuth(sec));
+        $('dlMsg').textContent = '✓ হয়েছে। ডিলারকে ইমেইল, পাসওয়ার্ড ও এই লিংক পাঠান: ' + location.origin + '/dealer/';
+    } catch (e) { $('dlMsg').textContent = 'Error: ' + e.message; }
+};
+
+// ---- Offers tab (approve dealer offers) ----
+async function renderAdminOffers() {
+    content().innerHTML = 'Loading...';
+    try {
+        const rows = []; (await getDocs(collection(db, "offers"))).forEach(d => rows.push({ id: d.id, ...d.data() }));
+        rows.sort((a, b) => (a.status === 'pending' ? 0 : 1) - (b.status === 'pending' ? 0 : 1) || String(b.updated).localeCompare(String(a.updated)));
+        const bikes = ctx.getBikes(), srs = ctx.getShowrooms(), n = x => (+x || 0).toLocaleString('en-US');
+        content().innerHTML = rows.map(o => {
+            const b = bikes.find(x => x.id === o.bikeId), list = b ? +b.price : 0, off = list ? Math.round((1 - o.price / list) * 100) : 0;
+            const s = srs.find(x => x.id === o.shopId), p = String((s && s.phone) || '').replace(/\D/g, ''), w = p ? 'https://wa.me/' + (p.startsWith('880') ? p : '880' + p.replace(/^0/, '')) : '';
+            return `<div class="fb-row" style="flex-direction:column;align-items:flex-start;gap:4px"><b>${esc(o.shopName)} — ${esc(o.bikeName)}</b>
+                <small>List ৳${n(list)} → Offer ৳${n(o.price)} <span style="color:${off > 30 || off < 0 ? '#c00' : '#0a7a3a'};font-weight:700">(${off}%)</span> • until ${esc(o.until)} • <b>${esc(o.status)}</b></small>
+                ${o.note ? `<small>${esc(o.note)}</small>` : ''}
+                <div style="display:flex;gap:8px;flex-wrap:wrap">${w ? `<a class="btn-outline" style="padding:6px 12px;border-radius:8px;font-size:12px;font-weight:700" href="${w}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
+                ${o.status !== 'approved' ? `<button class="btn-primary" onclick="setOffer('${esc(o.id)}','approved')">Approve</button>` : ''}
+                <button class="btn-outline" onclick="setOffer('${esc(o.id)}','rejected')">${o.status === 'approved' ? 'Remove' : 'Reject'}</button></div></div>`;
+        }).join('') || 'কোনো অফার নেই।';
+    } catch (e) { content().innerHTML = 'Error: ' + e.message; }
+}
+window.setOffer = async (id, status) => { try { await updateDoc(doc(db, "offers", id), { status }); await ctx.refresh(); renderAdminOffers(); } catch (e) { alert(e.message); } };
