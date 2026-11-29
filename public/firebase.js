@@ -36,15 +36,15 @@ export async function logLead(d) {
     if (auth.currentUser) return;
     try { await addDoc(collection(db, "leads"), { ...d, ts: new Date().toISOString() }); } catch (e) {}
 }
-async function toBlob(file, max = 1200) {
+async function toBlob(file, max = 800) {
     const bmp = await createImageBitmap(file), r = Math.min(1, max / Math.max(bmp.width, bmp.height));
     const c = document.createElement('canvas'); c.width = Math.round(bmp.width * r); c.height = Math.round(bmp.height * r);
     c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-    return await new Promise(res => c.toBlob(res, 'image/webp', .82));
+    return await new Promise(res => c.toBlob(res, 'image/webp', .65));
 }
-async function uploadImage(file) {
+async function uploadImage(file, max) {
     const u = auth.currentUser; if (!u || !file) throw new Error('Login first');
-    const blob = await toBlob(file);
+    const blob = await toBlob(file, max);
     const r = await fetch('/api/upload', { method: 'POST', headers: { Authorization: 'Bearer ' + await u.getIdToken(), 'Content-Type': blob.type }, body: blob });
     const j = await r.json(); if (!r.ok) throw new Error(j.error || 'Upload failed'); return j.url;
 }
@@ -194,7 +194,7 @@ function drawBanners() {
     bnBrands.forEach((b, i) => prevImg('bn' + i, (bn[b] || {}).image));
 }
 window.bnSet = (i, k, v) => { const b = bnBrands[i]; bn[b] = { ...(bn[b] || {}), [k]: v }; };
-window.bnUp = async (i, input) => { try { const u = await uploadImage(input.files[0]); syncPos(); bnSet(i, 'image', u); drawBanners(); } catch (e) { alert(e.message); } };
+window.bnUp = async (i, input) => { try { const u = await uploadImage(input.files[0], 1200); syncPos(); bnSet(i, 'image', u); drawBanners(); } catch (e) { alert(e.message); } };
 window.bnSave = async () => {
     try { syncPos(); await setDoc(doc(db, "config", "banners"), { items: bn }); await ctx.refresh(); $('bnMsg').textContent = 'Saved ✓'; }
     catch (e) { $('bnMsg').textContent = 'Error: ' + e.message; }
