@@ -1,5 +1,6 @@
 // app.js
-import {loadRemote, initAdmin, submitListing, logLead} from './firebase.js';
+// ⚠️ Firebase-এর স্ট্যাটিক ইমপোর্ট সরিয়ে দেওয়া হয়েছে যাতে সাইট ফাস্ট লোড হয়
+let loadRemote, initAdmin, submitListing, logLead;
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -13,7 +14,6 @@ const dir = s => `https://www.google.com/maps/dir/?api=1&destination=${s.lat},${
 const safeImg = u => /^(https:\/\/|\/img\/)/.test(u||'') ? esc(u) : '';
 function toast(m){ const t=$('toast'); t.textContent=m; t.classList.add('show'); clearTimeout(toast.t); toast.t=setTimeout(()=>t.classList.remove('show'),2200); }
 
-// এখানে হোম পেজের টেক্সট আপডেট করা হয়েছে
 const I18N = {
   nav_bikes:['বাইক','Bikes'], nav_map:['ম্যাপ','Map'], nav_show:['শোরুম','Showrooms'], brands:['ব্র্যান্ড','Brands'],
   badge:['🌿 যাচাইকৃত শোরুম • সব ব্র্যান্ড • এক জায়গায়','🌿 Verified Showrooms • All Brands • One Place'],
@@ -134,7 +134,6 @@ function nearMe(){
   }, () => toast(L('লোকেশনের অনুমতি পাওয়া যায়নি','Location permission denied')), {timeout:10000});
 }
 
-// Event Listeners
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-act]'); if(!t) return;
   const a = t.dataset.act, v = t.dataset.v;
@@ -157,13 +156,12 @@ document.addEventListener('keydown', e => { if(e.key==='Escape') closeAll(); });
 $('searchInput').addEventListener('input', e => { st.q=e.target.value.trim(); renderBikes(); });
 $('searchForm').addEventListener('submit', e => { e.preventDefault(); $('bikes').scrollIntoView({behavior:'smooth'}); });
 
-// 5-click Admin Access
 let clicks=0, timer; 
 $('mainLogo').addEventListener('click', e => { clicks++; clearTimeout(timer); if(clicks>=5){ e.preventDefault(); clicks=0; $('adminModal').classList.add('show'); } else timer=setTimeout(()=>clicks=0,2000); });
 
-// Listing Form Submit
 $('listingForm').addEventListener('submit', async (e) => {
     e.preventDefault();
+    if(!submitListing) return alert("Firebase is still loading. Please wait a moment.");
     const btn = e.target.querySelector('button[type="submit"]');
     const msg = $('lsMsg');
     btn.disabled = true; msg.textContent = 'Submitting...'; msg.style.color = 'var(--muted)';
@@ -181,7 +179,6 @@ $('listingForm').addEventListener('submit', async (e) => {
     }
 });
 
-// ---- Brand banner, lead tracking, deep links ----
 let banners = {};
 function renderBanner(){
   const el = $('brandBanner'); if(!el) return;
@@ -202,6 +199,7 @@ $('brandBanner').addEventListener('mouseenter', () => { bnPause = Date.now() + 8
 
 const dayStr = () => new Date(Date.now() + 216e5).toISOString().slice(0, 10);
 function track(type, d){
+  if(!logLead) return;
   try { const k = `ld:${dayStr()}:${type}:${d.dealer || d.bike}`; if(localStorage.getItem(k)) return; localStorage.setItem(k, '1'); } catch {}
   logLead({type, brand:d.brand || '', bike:d.bike || '', dealer:d.dealer || '', area:d.area || '', day:dayStr()});
 }
@@ -214,9 +212,7 @@ const route = () => {
 };
 window.addEventListener('hashchange', route);
 
-// ---- Dealer offers + image styling ----
 let offers = [];
-// এখানে ছবির স্টাইলে ব্যাকগ্রাউন্ড কালার যোগ করা হয়েছে
 const imgStyle = o => `object-fit:${o.imgFit === 'contain' ? 'contain' : 'cover'};object-position:${esc(o.imgPos || '50% 50%')};background:#e8f5ee;`;
 const offersFor = b => offers.filter(o => o.bikeId === b.id && o.until >= dayStr() && +o.price > 0 && +o.price < +b.price && showrooms.some(s => s.id === o.shopId)).sort((a, c) => a.price - c.price);
 const offerBadge = b => { const f = offersFor(b); return f.length ? `<div class="offer-badge">🔥 ${L('ডিলার অফার','Dealer offer')}: ${tk(f[0].price)} ${L('থেকে','from')} • ${tk(b.price - f[0].price)} ${L('কম','less')}${f.length > 1 ? ` • ${nf(f.length)} ${L('টি শোরুমে','showrooms')}` : ''}</div>` : ''; };
@@ -226,11 +222,51 @@ const offerList = b => {
     return `<div class="offer-row"><div><b>${tk(o.price)}</b> <small>(${tk(b.price - o.price)} ${L('কম','less')})</small><div>${esc(s.name)} • ${esc(s.area)}</div><small>${L('মেয়াদ','Valid until')} ${esc(o.until)}${o.note ? ' • ' + esc(o.note) : ''}</small></div>${w ? `<a class="wa" data-lead="wa" ${ld(s, b)} href="${w}" target="_blank" rel="noopener">💬 WhatsApp</a>` : `<a class="call" data-lead="call" ${ld(s, b)} href="${tel(s.phone)}">📞</a>`}</div>`; }).join('')}</div><p class="offer-note">${L('দাম ও স্টক ডিলারের কাছে নিশ্চিত করুন।','Confirm price and stock with the dealer.')}</p>`;
 };
 
-// Init
+// ==========================================
+// 🚀 INITIALIZATION
+// ==========================================
 const L_ = window.L;
 $('year').textContent = new Date().getFullYear();
 map = L_.map('map',{center:[23.8,90.4],zoom:7,minZoom:6,maxBounds:[[19.5,86.5],[28,94.5]],maxBoundsViscosity:.9}); L_.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map); layer = (L_.markerClusterGroup ? L_.markerClusterGroup({maxClusterRadius:50,showCoverageOnHover:false}) : L_.layerGroup()).addTo(map);
 const labels = () => $('map').classList.toggle('show-labels', map.getZoom() >= 9); map.on('zoomend', labels); labels();
-const refresh = async () => { const r = await loadRemote(); bikes = merge(BIKES, r.bikes); banners = r.banners || {}; offers = r.offers || []; if(r.showrooms.length){ const k = s => s.brand+'|'+s.name; showrooms = [...new Map([...SHOWROOMS, ...r.showrooms].map(s => [k(s), s])).values()]; } renderAll(); };
-initAdmin({getBikes: () => bikes, getShowrooms: () => showrooms, refresh});
-applyLang(); refresh().then(route);
+
+// 1. ডিফল্ট ডেটা (data.js) দিয়ে সাথে সাথে সাইট রেন্ডার হবে (০ সেকেন্ড)
+applyLang();
+
+// 2. Firebase ব্যাকগ্রাউন্ডে লোড হবে, ডেটা পেলে আপডেট করবে
+import('./firebase.js').then(fb => {
+    loadRemote = fb.loadRemote;
+    initAdmin = fb.initAdmin;
+    submitListing = fb.submitListing;
+    logLead = fb.logLead;
+
+    const refresh = async () => {
+        // ১. লোকাল ক্যাশে থেকে ডেটা নিয়ে সাথে সাথে দেখাবে (যদি ক্যাশে থাকে)
+        const cached = localStorage.getItem('evbike_cached_data');
+        if (cached) {
+            try {
+                const r = JSON.parse(cached);
+                bikes = merge(BIKES, r.bikes); banners = r.banners || {}; offers = r.offers || [];
+                if(r.showrooms && r.showrooms.length){ const k = s => s.brand+'|'+s.name; showrooms = [...new Map([...SHOWROOMS, ...r.showrooms].map(s => [k(s), s])).values()]; }
+                renderAll();
+            } catch(e) {}
+        }
+
+        // ২. ফায়ারবেস থেকে নতুন ডেটা নিয়ে আপডেট করবে
+        try {
+            const r = await loadRemote();
+            localStorage.setItem('evbike_cached_data', JSON.stringify(r)); // ক্যাশে সেভ করবে
+            bikes = merge(BIKES, r.bikes); banners = r.banners || {}; offers = r.offers || [];
+            if(r.showrooms.length){ const k = s => s.brand+'|'+s.name; showrooms = [...new Map([...SHOWROOMS, ...r.showrooms].map(s => [k(s), s])).values()]; }
+            renderAll();
+            route();
+        } catch(e) {
+            console.error("Firebase data fetch failed", e);
+        }
+    };
+
+    initAdmin({getBikes: () => bikes, getShowrooms: () => showrooms, refresh});
+    refresh(); // ফায়ারবেস থেকে ডেটা আনবে
+}).catch(err => {
+    console.error("Failed to load Firebase module", err);
+});
