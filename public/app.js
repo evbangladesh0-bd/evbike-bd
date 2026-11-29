@@ -36,7 +36,7 @@ function applyLang(){
 
 const merge = (base, rem) => { const m = new Map(base.map(b => [b.id, b])); rem.forEach(r => m.set(r.id, {...m.get(r.id), ...r})); return [...m.values()].filter(b => !b.deleted); };
 let bikes = BIKES.slice(), showrooms = SHOWROOMS.slice();
-const st = {mapBrand:'', brand:'all', price:'all', type:'all', div:'all', q:'', limit:24, loc:null};
+const st = {offer:false, mapBrand:'', brand:'all', price:'all', type:'all', div:'all', q:'', limit:24, loc:null};
 const PRICES = [['all','সব দাম','Any price'],['u1','১ লাখের নিচে','Under 1 lakh'],['m','১–১.৫ লাখ','1–1.5 lakh'],['o','১.৫ লাখ+','1.5 lakh+']];
 const TYPES = [['all','সব ধরন','All types'],['Scooter','স্কুটার','Scooter'],['Sport','স্পোর্ট','Sport'],['Motorcycle','মোটরসাইকেল','Motorcycle']];
 const typeName = t => { const x = TYPES.find(y => y[0]===t); return x ? L(x[1],x[2]) : t; };
@@ -47,28 +47,29 @@ function renderChips(){
   const brands = ['all', ...new Set(bikes.map(b=>b.brand))].sort((a,b)=>a==='all'?-1:b==='all'?1:a.localeCompare(b));
   $('brandChips').innerHTML = brands.map(b=>chip('brand',b,b==='all'?L('সব ব্র্যান্ড','All brands'):b,st.brand===b)).join('');
   $('priceChips').innerHTML = PRICES.map(([v,b,e])=>chip('price',v,L(b,e),st.price===v)).join('');
-  $('typeChips').innerHTML = TYPES.filter(([v])=>v==='all'||bikes.some(b=>b.type===v)).map(([v,b,e])=>chip('type',v,L(b,e),st.type===v)).join('');
+  $('typeChips').innerHTML = TYPES.filter(([v])=>v==='all'||bikes.some(b=>b.type===v)).map(([v,b,e])=>chip('type',v,L(b,e),st.type===v)).join('') + chip('offer','1',L('🔥 অফার আছে','🔥 Has offer'),st.offer);
   const divs = ['all', ...new Set(showrooms.map(s=>s.division).filter(Boolean))].sort((a,b)=>a==='all'?-1:b==='all'?1:a.localeCompare(b));
   $('divChips').innerHTML = divs.map(d=>chip('div',d,d==='all'?L('সব বিভাগ','All divisions'):d,st.div===d)).join('');
 }
 function renderBikes(){
   const q = st.q.toLowerCase();
-  const list = bikes.filter(b => (st.brand==='all'||b.brand===st.brand) && (st.type==='all'||b.type===st.type) && priceOk(b.price) && (!q || `${b.brand} ${b.name}`.toLowerCase().includes(q))).sort((a,b)=>a.price-b.price);
+  const list = bikes.filter(b => (st.brand==='all'||b.brand===st.brand) && (st.type==='all'||b.type===st.type) && priceOk(b.price) && (!st.offer || offersFor(b).length) && (!q || `${b.brand} ${b.name}`.toLowerCase().includes(q))).sort((a,b)=>a.price-b.price);
   $('resultCount').textContent = nf(list.length) + L('টি মডেল',' models');
   $('bikeGrid').innerHTML = list.length ? list.map(b => `<article class="bike-card">
-    <div class="thumb" data-act="open" data-v="${esc(b.id)}">${safeImg(b.image)?`<img src="${safeImg(b.image)}" alt="${esc(b.name)}" loading="lazy">`:'🏍️'}<span class="range-badge">${nf(b.range)} ${L('কিমি','km')}</span></div>
+    <div class="thumb" data-act="open" data-v="${esc(b.id)}">${safeImg(b.image)?`<img src="${safeImg(b.image)}" alt="${esc(b.name)}" loading="lazy" style="${imgStyle(b)}">`:'🏍️'}<span class="range-badge">${nf(b.range)} ${L('কিমি','km')}</span></div>
     <div class="body"><div class="brandline">${esc(b.brand)}</div><h3>${esc(b.name)}</h3>
-      <div class="price"><small>${L('আনুমানিক দাম','Est. price')}</small>${tk(b.price)}</div>
+      <div class="price"><small>${L('আনুমানিক দাম','Est. price')}</small>${tk(b.price)}</div>${offerBadge(b)}
       <div class="spec-row"><div><b>${nf(b.range)} ${L('কিমি','km')}</b><small>${L('রেঞ্জ','Range')}</small></div><div><b>${nf(b.speed)}</b><small>${L('টপ স্পিড','Top speed')}</small></div><div><b>${nf(b.motor)}W</b><small>${L('মোটর','Motor')}</small></div></div>
       <div class="btns"><button class="btn-primary" data-act="open" data-v="${esc(b.id)}">${L('বিস্তারিত','Details')}</button></div></div></article>`).join('')
     : `<div class="empty" style="grid-column:1/-1">${L('কোনো মডেল মেলেনি। ফিল্টার বদলে দেখুন।','No models found. Try changing filters.')}</div>`;
 }
-const msgFor = b => 'আসসালামু আলাইকুম, আমি evbike.bd থেকে আপনাদের শোরুমের তথ্য পেয়েছি। ' + (b ? `${b.brand} ${b.name} (সাইটে দেখানো দাম ৳${(+b.price).toLocaleString('en-US')}) সম্পর্কে জানতে চাই। বাইকটি কি স্টকে আছে? বিস্তারিত: https://evbike.bd/#bike-${b.id}` : 'আপনাদের ইভি বাইকগুলো সম্পর্কে জানতে চাই।');
+const msgFor = (b, o) => 'আসসালামু আলাইকুম, আমি evbike.bd থেকে আপনাদের শোরুমের তথ্য পেয়েছি। ' + (b && o ? `আপনাদের অফারে ${b.brand} ${b.name} ৳${(+o.price).toLocaleString('en-US')} দেখেছি। এটা কি এখনো আছে? বিস্তারিত: https://evbike.bd/#bike-${b.id}` : b ? `${b.brand} ${b.name} (সাইটে দেখানো দাম ৳${(+b.price).toLocaleString('en-US')}) সম্পর্কে জানতে চাই। বাইকটি কি স্টকে আছে? বিস্তারিত: https://evbike.bd/#bike-${b.id}` : 'আপনাদের ইভি বাইকগুলো সম্পর্কে জানতে চাই।');
 const ld = (s, b) => `data-brand="${esc(s.brand)}" data-dealer="${esc(s.name)}" data-area="${esc(s.area)}" data-bike="${b ? esc(b.brand + ' ' + b.name) : ''}"`;
 const srCard = (s, b) => `<article class="sr-card ${s._d!=null&&s._d<15?'near':''}">
   <div style="display:flex;gap:6px;flex-wrap:wrap"><span class="brand-tag">${esc(s.brand)} • ${esc(s.division)}</span>${s.verified?`<span class="brand-tag ok">✓ ${L('যাচাইকৃত','Verified')}</span>`:''}</div>
   <h3>${esc(s.name)}</h3><div class="sr-area">${esc(s.area)} ${s._d!=null?`<span class="dist">≈ ${s._d.toFixed(1)} ${L('কিমি','km')}</span>`:''}</div>
   <div class="sr-line"><i>📍</i><span>${esc(s.address)}</span></div>
+  ${s.hours?`<div class="sr-line"><i>🕒</i><span>${esc(s.hours)}</span></div>`:''}
   ${s.phone?`<div class="sr-line"><i>📞</i><a href="${tel(s.phone)}">${esc(s.phone)}</a></div>`:''}
   <div class="sr-actions"><a class="dir" data-lead="dir" ${ld(s,b)} href="${dir(s)}" target="_blank" rel="noopener">🧭 Direction</a>${s.phone?`<a class="call" data-lead="call" ${ld(s,b)} href="${tel(s.phone)}">📞 ${L('কল','Call')}</a>`:''}${wa(s.phone,msgFor(b))?`<a class="wa" data-lead="wa" ${ld(s,b)} href="${wa(s.phone,msgFor(b))}" target="_blank" rel="noopener">💬 WhatsApp</a>`:''}</div></article>`;
 const dist = (a,b,c,d) => { const r=x=>x*Math.PI/180, h=Math.sin(r(c-a)/2)**2+Math.cos(r(a))*Math.cos(r(c))*Math.sin(r(d-b)/2)**2; return 12742*Math.asin(Math.sqrt(h)); };
@@ -117,7 +118,7 @@ function openBike(id){
     <div class="m-stats"><div><small>${L('রেঞ্জ','Range')}</small>${nf(b.range)} ${L('কিমি','km')}</div><div><small>${L('টপ স্পিড','Top speed')}</small>${nf(b.speed)}</div><div><small>${L('মোটর','Motor')}</small>${nf(b.motor)}W</div><div><small>${L('ধরন','Type')}</small>${esc(typeName(b.type))}</div></div>
     <p style="color:var(--muted);white-space:pre-line">${esc(desc)}</p>
     <div class="modal-actions"><a class="p" href="https://evcharger.bd" target="_blank" rel="noopener">🔌 ${L('এই বাইকের চার্জার দেখুন','Find a charger')}</a></div>
-    <h4>${esc(b.brand)} ${L('-এর শোরুম',' showrooms')} (${nf(l.length)})</h4>
+    ${offerList(b)}<h4>${esc(b.brand)} ${L('-এর শোরুম',' showrooms')} (${nf(l.length)})</h4>
     <div class="showroom-grid">${l.slice(0,6).map(s=>srCard(s,b)).join('') || `<div class="empty">${L('এই ব্র্যান্ডের শোরুম এখনো তালিকায় নেই','No showrooms listed for this brand yet')}</div>`}</div>`;
   $('bikeModal').classList.add('show'); document.body.style.overflow='hidden';
 }
@@ -143,6 +144,7 @@ document.addEventListener('click', e => {
   if(a==='div'){ st.div=v; st.limit=24; renderChips(); return renderShowrooms(); }
   if(a==='legend'){ st.mapBrand = st.mapBrand===v ? '' : v; renderLegend(); return renderShowrooms(); }
   if(a==='more'){ st.limit+=24; return renderShowrooms(); }
+  if(a==='offer'){ st.offer = !st.offer; renderChips(); return renderBikes(); }
   if(a==='banner'){ st.brand = v; renderChips(); renderBikes(); return $('bikes').scrollIntoView({behavior:'smooth'}); }
   if(a==='bn-prev') return bnNext(-1);
   if(a==='bn-next') return bnNext(1);
@@ -190,7 +192,7 @@ function renderBanner(){
     const items = by[k], min = Math.min(...items.map(i => i.price)), cfg = banners[k] || {};
     const img = safeImg(cfg.image) || safeImg((items.find(i => safeImg(i.image)) || {}).image);
     const logo = typeof BRAND_LOGOS !== 'undefined' && BRAND_LOGOS[k];
-    return `<div class="bn-slide" data-act="banner" data-v="${esc(k)}" style="--c:${brandColor(k)}">${img ? `<img class="bn-img" src="${img}" alt="${esc(k)}" loading="lazy">` : ''}<div class="bn-txt">${logo ? `<img class="bn-logo" src="${esc(logo)}" alt="">` : ''}<h3>${esc(cfg.title || k)}</h3><p>${nf(items.length)} ${L('টি মডেল','models')} • ${L('দাম শুরু','From')} ${tk(min)}</p><span class="bn-btn">${L('সব বাইক দেখুন','View all bikes')} →</span></div></div>`;
+    return `<div class="bn-slide" data-act="banner" data-v="${esc(k)}" style="--c:${brandColor(k)}">${img ? `<img class="bn-img" src="${img}" alt="${esc(k)}" loading="lazy" style="object-fit:${cfg.fit === 'contain' ? 'contain' : 'cover'};object-position:${esc(cfg.pos || '50% 50%')}">` : ''}<div class="bn-txt">${logo ? `<img class="bn-logo" src="${esc(logo)}" alt="">` : ''}<h3>${esc(cfg.title || k)}</h3><p>${nf(items.length)} ${L('টি মডেল','models')} • ${L('দাম শুরু','From')} ${tk(min)}</p><span class="bn-btn">${L('সব বাইক দেখুন','View all bikes')} →</span></div></div>`;
   }).join('');
 }
 let bnPause = 0;
@@ -213,11 +215,22 @@ const route = () => {
 };
 window.addEventListener('hashchange', route);
 
+// ---- Dealer offers + image styling ----
+let offers = [];
+const imgStyle = o => `object-fit:${o.imgFit === 'contain' ? 'contain' : 'cover'};object-position:${esc(o.imgPos || '50% 50%')}`;
+const offersFor = b => offers.filter(o => o.bikeId === b.id && o.until >= dayStr() && +o.price > 0 && +o.price < +b.price && showrooms.some(s => s.id === o.shopId)).sort((a, c) => a.price - c.price);
+const offerBadge = b => { const f = offersFor(b); return f.length ? `<div class="offer-badge">🔥 ${L('ডিলার অফার','Dealer offer')}: ${tk(f[0].price)} ${L('থেকে','from')} • ${tk(b.price - f[0].price)} ${L('কম','less')}${f.length > 1 ? ` • ${nf(f.length)} ${L('টি শোরুমে','showrooms')}` : ''}</div>` : ''; };
+const offerList = b => {
+  const f = offersFor(b); if(!f.length) return '';
+  return `<h4>🔥 ${L('ডিলার অফার','Dealer offers')}</h4><div class="offer-list">${f.map(o => { const s = showrooms.find(x => x.id === o.shopId), w = wa(s.phone, msgFor(b, o));
+    return `<div class="offer-row"><div><b>${tk(o.price)}</b> <small>(${tk(b.price - o.price)} ${L('কম','less')})</small><div>${esc(s.name)} • ${esc(s.area)}</div><small>${L('মেয়াদ','Valid until')} ${esc(o.until)}${o.note ? ' • ' + esc(o.note) : ''}</small></div>${w ? `<a class="wa" data-lead="wa" ${ld(s, b)} href="${w}" target="_blank" rel="noopener">💬 WhatsApp</a>` : `<a class="call" data-lead="call" ${ld(s, b)} href="${tel(s.phone)}">📞</a>`}</div>`; }).join('')}</div><p class="offer-note">${L('দাম ও স্টক ডিলারের কাছে নিশ্চিত করুন।','Confirm price and stock with the dealer.')}</p>`;
+};
+
 // Init
 const L_ = window.L;
 $('year').textContent = new Date().getFullYear();
 map = L_.map('map',{center:[23.8,90.4],zoom:7,minZoom:6,maxBounds:[[19.5,86.5],[28,94.5]],maxBoundsViscosity:.9}); L_.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map); layer = (L_.markerClusterGroup ? L_.markerClusterGroup({maxClusterRadius:50,showCoverageOnHover:false}) : L_.layerGroup()).addTo(map);
 const labels = () => $('map').classList.toggle('show-labels', map.getZoom() >= 9); map.on('zoomend', labels); labels();
-const refresh = async () => { const r = await loadRemote(); bikes = merge(BIKES, r.bikes); banners = r.banners || {}; if(r.showrooms.length){ const k = s => s.brand+'|'+s.name; showrooms = [...new Map([...SHOWROOMS, ...r.showrooms].map(s => [k(s), s])).values()]; } renderAll(); };
-initAdmin({getBikes: () => bikes, refresh});
+const refresh = async () => { const r = await loadRemote(); bikes = merge(BIKES, r.bikes); banners = r.banners || {}; offers = r.offers || []; if(r.showrooms.length){ const k = s => s.brand+'|'+s.name; showrooms = [...new Map([...SHOWROOMS, ...r.showrooms].map(s => [k(s), s])).values()]; } renderAll(); };
+initAdmin({getBikes: () => bikes, getShowrooms: () => showrooms, refresh});
 applyLang(); refresh().then(route);
