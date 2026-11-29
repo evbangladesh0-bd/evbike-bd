@@ -38,10 +38,8 @@ export async function onRequest(context) {
         httpMetadata: { contentType: contentType }
       });
 
-      // =====================================================================
-      // 🚨 অত্যন্ত গুরুত্বপূর্ণ: এখানে আপনার R2 বাকেটের Public URL বসান
-      // =====================================================================
-      const publicUrl = "https://pub-xxxxxxxxxxxx.r2.dev"; // <--- এই লিংকটি আপনার নিজের লিংক দিয়ে পরিবর্তন করুন
+      // আপনার R2 বাকেটের পাবলিক URL
+      const publicUrl = "https://pub-d6839d60f47a4c2c8f05792f8999dd6b.r2.dev";
 
       // আপলোড সফল হলে পূর্ণাঙ্গ URL রিটার্ন করা
       return new Response(JSON.stringify({ url: `${publicUrl}/${fileName}` }), {
