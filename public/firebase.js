@@ -36,15 +36,15 @@ export async function logLead(d) {
     if (auth.currentUser) return;
     try { await addDoc(collection(db, "leads"), { ...d, ts: new Date().toISOString() }); } catch (e) {}
 }
-async function toBlob(file, max = 800) {
+async function toBlob(file, max = 1200) {
     const bmp = await createImageBitmap(file), r = Math.min(1, max / Math.max(bmp.width, bmp.height));
     const c = document.createElement('canvas'); c.width = Math.round(bmp.width * r); c.height = Math.round(bmp.height * r);
     c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-    return await new Promise(res => c.toBlob(res, 'image/webp', .65));
+    return await new Promise(res => c.toBlob(res, 'image/webp', .82));
 }
-async function uploadImage(file, max) {
+async function uploadImage(file) {
     const u = auth.currentUser; if (!u || !file) throw new Error('Login first');
-    const blob = await toBlob(file, max);
+    const blob = await toBlob(file);
     const r = await fetch('/api/upload', { method: 'POST', headers: { Authorization: 'Bearer ' + await u.getIdToken(), 'Content-Type': blob.type }, body: blob });
     const j = await r.json(); if (!r.ok) throw new Error(j.error || 'Upload failed'); return j.url;
 }
@@ -182,23 +182,58 @@ async function renderAdminBanners() {
     try { const s = await getDoc(doc(db, "config", "banners")); bn = s.exists() ? (s.data().items || {}) : {}; } catch (e) { bn = {}; }
     drawBanners();
 }
+
+// === UPDATED drawBanners START ===
 function drawBanners() {
     bnBrands = [...new Set(ctx.getBikes().map(b => b.brand))].sort();
-    content().innerHTML = `<p class="fb-lbl">প্রতিটি ব্র্যান্ডের ব্যানার ছবি দিন (প্রস্তাবিত ১২০০×৫০০)। ছবি না দিলে বাইকের ছবি বা লোগো দেখাবে।</p>` +
+    
+    // উপরে এবং নিচে সেভ বাটন যুক্ত করা হলো
+    const topSaveBtn = `<button class="btn-primary fb-btn" onclick="bnSave(this)" style="margin-bottom: 15px; background: #19c45e;">Save banners (উপরে)</button>`;
+    const bottomSaveBtn = `<button class="btn-primary fb-btn" onclick="bnSave(this)" style="background: #19c45e;">Save banners (নিচে)</button><p class="fb-msg" id="bnMsg"></p>`;
+
+    content().innerHTML = `<p class="fb-lbl">প্রতিটি ব্র্যান্ডের ব্যানার ছবি দিন (প্রস্তাবিত ১২০০×৫০০)। ছবি না দিলে বাইকের ছবি বা লোগো দেখাবে।</p>` + 
+        topSaveBtn +
         bnBrands.map((k, i) => { const c = bn[k] || {}; return `<div class="fb-row" style="flex-direction:column;align-items:stretch;gap:6px"><b>${esc(k)}</b>
             ${posCtl('bn' + i, c.image, c.pos, c.fit, '12/5')}
             <input type="file" accept="image/*" onchange="bnUp(${i},this)" class="admin-input">
             <input class="admin-input" placeholder="Title (optional)" value="${esc(c.title)}" onchange="bnSet(${i},'title',this.value)">
             <label><input type="checkbox" ${c.hidden ? 'checked' : ''} onchange="bnSet(${i},'hidden',this.checked)"> ব্যানারে লুকান</label></div>`; }).join('') +
-        `<button class="btn-primary fb-btn" onclick="bnSave()">Save banners</button><p class="fb-msg" id="bnMsg"></p>`;
+        bottomSaveBtn;
+        
     bnBrands.forEach((b, i) => prevImg('bn' + i, (bn[b] || {}).image));
 }
+// === UPDATED drawBanners END ===
+
 window.bnSet = (i, k, v) => { const b = bnBrands[i]; bn[b] = { ...(bn[b] || {}), [k]: v }; };
-window.bnUp = async (i, input) => { try { const u = await uploadImage(input.files[0], 1200); syncPos(); bnSet(i, 'image', u); drawBanners(); } catch (e) { alert(e.message); } };
-window.bnSave = async () => {
-    try { syncPos(); await setDoc(doc(db, "config", "banners"), { items: bn }); await ctx.refresh(); $('bnMsg').textContent = 'Saved ✓'; }
-    catch (e) { $('bnMsg').textContent = 'Error: ' + e.message; }
+window.bnUp = async (i, input) => { try { const u = await uploadImage(input.files[0]); syncPos(); bnSet(i, 'image', u); drawBanners(); } catch (e) { alert(e.message); } };
+
+// === UPDATED bnSave START ===
+window.bnSave = async (btn) => {
+    try { 
+        // ক্লিক করার সাথে সাথে 'Saving...' দেখাবে
+        const originalText = btn ? btn.textContent : 'Save banners';
+        if(btn) { btn.textContent = 'Saving... (অপেক্ষা করুন)'; btn.disabled = true; }
+        if($('bnMsg')) $('bnMsg').textContent = 'Saving...';
+
+        syncPos(); 
+        await setDoc(doc(db, "config", "banners"), { items: bn }); 
+        await ctx.refresh(); 
+        
+        // সেভ হওয়ার পর 'Saved' দেখাবে
+        if($('bnMsg')) $('bnMsg').textContent = 'Saved ✓';
+        if(btn) btn.textContent = 'Saved ✓';
+
+        // ২ সেকেন্ড পর বাটন আবার আগের অবস্থায় ফিরে আসবে
+        setTimeout(() => { 
+            if(btn) { btn.textContent = originalText; btn.disabled = false; } 
+        }, 2000);
+
+    } catch (e) { 
+        if($('bnMsg')) $('bnMsg').textContent = 'Error: ' + e.message; 
+        if(btn) { btn.textContent = 'Error!'; btn.disabled = false; }
+    }
 };
+// === UPDATED bnSave END ===
 
 // ---- Stats tab ----
 let statRows = [];
