@@ -207,3 +207,15 @@ body:has(.modal-overlay.show) .wa-fab { display: none; }
 .bn-arrow { position: absolute; top: 50%; transform: translateY(-50%); z-index: 2; width: 36px; height: 36px; border: 0; border-radius: 50%; background: rgba(255,255,255,.9); font-size: 22px; cursor: pointer; display: none; }
 .bn-arrow.l { left: 8px; } .bn-arrow.r { right: 8px; }
 @media (min-width: 700px) { .bn-arrow { display: block; } .bn-slide { min-height: 260px; } .bn-txt h3 { font-size: 32px; } }
+
+/* dealer offers */
+.offer-badge { margin-top: 8px; background: #e8f9ee; color: #0a6b3a; border: 1px solid #bfe9cf; border-radius: 10px; padding: 6px 10px; font-size: 12px; font-weight: 700; }
+.offer-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; background: #f2fbf5; border: 1px solid #cfeeda; border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; }
+.offer-row .wa, .offer-row .call { white-space: nowrap; background: #25D366; color: #fff; padding: 8px 12px; border-radius: 10px; font-weight: 700; font-size: 13px; }
+.offer-note { font-size: 12px; color: var(--muted); }
+
+/* image loading skeleton */
+.sk { background: linear-gradient(90deg, #e3ece7 25%, #f3f9f5 37%, #e3ece7 63%); background-size: 400% 100%; animation: skl 1.2s ease infinite; }
+.bike-card .thumb.sk { background-size: 400% 100%; }
+.bn-slide.sk { background: linear-gradient(90deg, #9db0a6 25%, #b9c9c0 37%, #9db0a6 63%); background-size: 400% 100%; animation: skl 1.2s ease infinite; }
+@keyframes skl { 0% { background-position: 100% 50%; } 100% { background-position: 0 50%; } }
