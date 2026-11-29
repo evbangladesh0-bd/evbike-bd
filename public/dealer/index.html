@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Dealer Panel | evbike.bd</title>
+<style>
+body{font-family:Inter,system-ui,sans-serif;background:#f2fbf5;margin:0;color:#10281c}.wrap{max-width:720px;margin:0 auto;padding:18px}
+h1{font-size:22px}h2{font-size:17px;margin:22px 0 8px}
+input{width:100%;box-sizing:border-box;padding:10px;border:1px solid #cfe5d8;border-radius:10px;margin:4px 0;font:inherit}
+button{background:#19c45e;color:#fff;border:0;border-radius:10px;padding:10px 16px;font-weight:700;cursor:pointer;margin-top:6px}
+.card{background:#fff;border:1px solid #d7ece0;border-radius:14px;padding:12px;margin:10px 0}.row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+small{color:#5b7a69}.ok{color:#0a7a3a;font-weight:700}.pend{color:#b26a00;font-weight:700}.no{color:#c00;font-weight:700}
+</style></head><body><div class="wrap">
+<h1>evbike.bd — Dealer Panel</h1>
+<div id="login" class="card"><input id="em" type="email" placeholder="Email"><input id="pw" type="password" placeholder="Password"><button id="go">Login</button> <a href="#" id="rst">Forgot password?</a><p id="msg"></p></div>
+<div id="panel" hidden></div></div>
+<script src="../data.js"></script>
+<script type="module">
+import { db, auth } from '../firebase.js';
+import { loadRemote } from '../firebase.js';
+import { doc, getDoc, getDocs, setDoc, updateDoc, collection, query, where } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+import { signInWithEmailAndPassword, signOut, onAuthStateChanged, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const day = (add = 0) => new Date(Date.now() + 216e5 + add * 864e5).toISOString().slice(0, 10);
+const n = x => (+x || 0).toLocaleString('en-US');
+let S = null, bikes = [], mine = {};
+$('go').onclick = () => signInWithEmailAndPassword(auth, $('em').value.trim(), $('pw').value).catch(e => $('msg').textContent = e.message);
+$('rst').onclick = e => { e.preventDefault(); const m = $('em').value.trim(); if (!m) return $('msg').textContent = 'ইমেইল লিখুন'; sendPasswordResetEmail(auth, m).then(() => $('msg').textContent = 'রিসেট লিংক ইমেইলে পাঠানো হয়েছে').catch(x => $('msg').textContent = x.message); };
+
+function draw() {
+  const list = bikes.filter(b => S.brand.includes(b.brand) || b.brand.includes(S.brand)).sort((a, b) => a.price - b.price);
+  $('panel').innerHTML = `<div class="card"><b>${esc(S.name)}</b> <small>${esc(S.brand)} • ${esc(S.area)}</small>
+    <label>Phone</label><input id="sPhone" value="${esc(S.phone)}"><label>Address</label><input id="sAddr" value="${esc(S.address)}"><label>Opening hours</label><input id="sHours" placeholder="Sat–Thu 10am–8pm" value="${esc(S.hours)}">
+    <button data-a="shop">Save shop info</button> <button data-a="out" style="background:#888">Logout</button><p id="sMsg"></p></div>
+    <h2>আপনার অফার (দাম কমান)</h2><p><small>অফার আগে evbike.bd অনুমোদন করবে। মেয়াদ সর্বোচ্চ ৩০ দিন। অফারের দাম তালিকার দামের ৫০% থেকে পুরো দামের নিচে হতে হবে।</small></p>` +
+    (list.map(b => { const o = mine[b.id]; return `<div class="card"><b>${esc(b.brand)} ${esc(b.name)}</b> <small>List ৳${n(b.price)}</small>
+      ${o ? `<div class="${o.status === 'approved' ? 'ok' : o.status === 'pending' ? 'pend' : 'no'}">${esc(o.status)} • ৳${n(o.price)} • until ${esc(o.until)}</div>` : ''}
+      <div class="row"><input id="p_${esc(b.id)}" type="number" placeholder="Offer price" value="${o ? esc(o.price) : ''}"><input id="u_${esc(b.id)}" type="date" min="${day()}" max="${day(30)}" value="${o ? esc(o.until) : day(14)}"></div>
+      <input id="n_${esc(b.id)}" maxlength="120" placeholder="Note (e.g. free helmet)" value="${o ? esc(o.note) : ''}"><button data-a="offer" data-b="${esc(b.id)}">Submit offer</button> <small id="m_${esc(b.id)}"></small></div>`; }).join('') || '<p>এই ব্র্যান্ডের কোনো বাইক তালিকায় নেই।</p>');
+}
+document.addEventListener('click', async e => {
+  const t = e.target.closest('[data-a]'); if (!t) return;
+  if (t.dataset.a === 'out') return signOut(auth);
+  if (t.dataset.a === 'shop') { try { await updateDoc(doc(db, 'showrooms', S.id), { phone: $('sPhone').value.trim(), address: $('sAddr').value.trim(), hours: $('sHours').value.trim() }); $('sMsg').textContent = 'Saved ✓'; } catch (err) { $('sMsg').textContent = err.message; } return; }
+  if (t.dataset.a === 'offer') {
+    const b = bikes.find(x => x.id === t.dataset.b), p = Number($('p_' + b.id).value), u = $('u_' + b.id).value, m = $('m_' + b.id);
+    if (!(p >= b.price * .5 && p < b.price)) return m.textContent = 'দাম তালিকার দামের ৫০% থেকে কম এবং পুরো দামের নিচে হতে হবে';
+    if (!u || u < day() || u > day(30)) return m.textContent = 'মেয়াদ আজ থেকে ৩০ দিনের মধ্যে দিন';
+    try {
+      const d = { uid: auth.currentUser.uid, shopId: S.id, shopName: S.name, bikeId: b.id, bikeName: b.brand + ' ' + b.name, price: p, until: u, note: $('n_' + b.id).value.trim().slice(0, 120), status: 'pending', updated: day() };
+      await setDoc(doc(db, 'offers', S.id + '_' + b.id), d); mine[b.id] = d; draw();
+    } catch (err) { m.textContent = err.message; }
+  }
+});
+onAuthStateChanged(auth, async u => {
+  $('login').hidden = !!u; $('panel').hidden = !u; if (!u) return;
+  try {
+    const d = await getDoc(doc(db, 'dealers', u.uid));
+    if (!d.exists()) { $('panel').innerHTML = '<div class="card">এই অ্যাকাউন্ট কোনো শোরুমের সাথে যুক্ত নয়। evbike.bd-কে জানান।</div>'; return; }
+    const sid = d.data().shopId; S = { id: sid, ...(await getDoc(doc(db, 'showrooms', sid))).data() };
+    const r = await loadRemote(), m = new Map(BIKES.map(b => [b.id, b])); r.bikes.forEach(b => m.set(b.id, { ...m.get(b.id), ...b })); bikes = [...m.values()].filter(b => !b.deleted);
+    mine = {}; (await getDocs(query(collection(db, 'offers'), where('uid', '==', u.uid)))).forEach(x => { mine[x.data().bikeId] = x.data(); });
+    draw();
+  } catch (err) { $('panel').innerHTML = '<div class="card">Error: ' + esc(err.message) + '</div>'; }
+});
+</script></body></html>
