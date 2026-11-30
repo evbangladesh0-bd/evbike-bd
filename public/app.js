@@ -139,13 +139,24 @@ function renderShowrooms(){
   try {
     let l = showrooms.filter(s => st.div==='all' || s.division===st.div);
     if(st.loc) l = l.map(s=>({...s,_d:dist(st.loc.lat,st.loc.lng,s.lat,s.lng)})).sort((a,b)=>a._d-b._d);
+    
     if($('showroomCount')) $('showroomCount').textContent = nf(l.length) + L('টি শোরুম',' showrooms');
-    if($('showroomGrid')) $('showroomGrid').innerHTML = l.slice(0, st.limit).map(s=>srCard(s)).join('') || `<div class="empty">${L('কোনো শোরুম নেই','No showrooms')}</div>`;
+    
+    // 🚨 মোবাইল ফাস্ট করার জন্য প্রথমে শুধু ২৪টি (st.limit) শোরুম DOM-এ রেন্ডার হবে
+    const toRender = l.slice(0, st.limit);
+    
+    if($('showroomGrid')) $('showroomGrid').innerHTML = toRender.map(s=>srCard(s)).join('') || `<div class="empty">${L('কোনো শোরুম নেই','No showrooms')}</div>`;
     if($('moreBtn')) $('moreBtn').style.display = l.length > st.limit ? 'block' : 'none';
+    
     if(layer) layer.clearLayers();
-    l.filter(s => !st.mapBrand || s.brand === st.mapBrand).forEach(s => { 
-      if(isFinite(s.lat)&&isFinite(s.lng) && layer) L_.marker([s.lat,s.lng],{icon:pinIcon(s)}).bindPopup(`<b>${esc(s.name)}</b><br>${esc(s.address)}<br><a href="${dir(s)}" target="_blank" rel="noopener">Direction</a>${s.phone?`<a href="${tel(s.phone)}">Call</a>`:''}${wa(s.phone)?`<a href="${wa(s.phone)}" target="_blank" rel="noopener">WhatsApp</a>`:''}`).addTo(layer); 
+    
+    // 🚨 মোবাইল ক্র্যাশ বন্ধ করতে ম্যাপে শুধু রেন্ডার হওয়া ২৪টি শোরুমের পিন দেখাবে
+    toRender.filter(s => !st.mapBrand || s.brand === st.mapBrand).forEach(s => { 
+      if(isFinite(s.lat)&&isFinite(s.lng) && layer) {
+        L_.marker([s.lat,s.lng],{icon:pinIcon(s)}).bindPopup(`<b>${esc(s.name)}</b><br>${esc(s.address)}<br><a href="${dir(s)}" target="_blank" rel="noopener">Direction</a>${s.phone?`<a href="${tel(s.phone)}">Call</a>`:''}${wa(s.phone)?`<a href="${wa(s.phone)}" target="_blank" rel="noopener">WhatsApp</a>`:''}`).addTo(layer); 
+      }
     });
+    
     if(st.mapBrand && layer){ try{ map.fitBounds(layer.getBounds().pad(.2)); }catch{} }
   } catch(e) { console.error("Showrooms render error", e); }
 }
@@ -305,7 +316,7 @@ map.on('zoomend', labels); labels();
 // 1. ডিফল্ট ডেটা দিয়ে সাইট রেন্ডার
 applyLang();
 
-// 2. Firebase ব্যাকগ্রাউন্ডে লোড হবে
+// 2. Firebase ব্যাকগ্রাউন্ডে লোড হবে (লোকাল স্টোরেজ ক্যাশে বাদ দেওয়া হয়েছে)
 import('./firebase.js').then(fb => {
     loadRemote = fb.loadRemote;
     initAdmin = fb.initAdmin;
@@ -313,30 +324,8 @@ import('./firebase.js').then(fb => {
     logLead = fb.logLead;
 
     const refresh = async () => {
-        // লোকাল ক্যাশে থেকে ডেটা
-        const cached = localStorage.getItem('evbike_cached_data');
-        if (cached) {
-            try {
-                const r = JSON.parse(cached);
-                bikes = merge(typeof BIKES !== 'undefined' ? BIKES : [], r.bikes || []); 
-                banners = r.banners || {}; 
-                offers = r.offers || [];
-                if(r.showrooms && r.showrooms.length){ 
-                    const k = s => s.brand+'|'+s.name; 
-                    showrooms = [...new Map([...(typeof SHOWROOMS !== 'undefined' ? SHOWROOMS : []), ...r.showrooms].map(s => [k(s), s])).values()]; 
-                }
-                renderAll();
-            } catch(e) { console.warn("Cache parse error", e); }
-        }
-
-        // ফায়ারবেস থেকে নতুন ডেটা
         try {
             const r = await loadRemote();
-            try {
-                localStorage.setItem('evbike_cached_data', JSON.stringify(r)); 
-            } catch (e) {
-                console.warn("Storage full, cache could not be saved", e);
-            }
             
             bikes = merge(typeof BIKES !== 'undefined' ? BIKES : [], r.bikes || []); 
             banners = r.banners || {}; 
