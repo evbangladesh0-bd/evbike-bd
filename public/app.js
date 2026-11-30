@@ -4,8 +4,6 @@ let loadRemote, initAdmin, submitListing, logLead;
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
-// 🚨 এখানে weserv.nl ইমেজ অপ্টিমাইজার যুক্ত করা হয়েছে (ছবি ১ সেকেন্ডে লোড হবে)
-// w = width (ছবির প্রস্থ), q = quality (কোয়ালিটি)
 const safeImg = (u, w = 400) => {
     if (!u) return '';
     if (/^(https:\/\/|\/img\/)/.test(u)) {
@@ -121,7 +119,6 @@ const dist = (a,b,c,d) => { const r=x=>x*Math.PI/180, h=Math.sin(r(c-a)/2)**2+Ma
 const brandColor = b => { let h = 0; for(const c of b) h = (h*31 + c.charCodeAt(0)) % 360; return `hsl(${h} 65% 38%)`; };
 const initials = b => b.replace(/[^A-Za-z0-9 ]/g,'').split(' ').filter(Boolean).map(w=>w[0]).join('').slice(0,2).toUpperCase() || '?';
 
-// 🚨 ম্যাপের পিনে লোগো বা ডট ফিরিয়ে আনা হলো
 function pinIcon(s){
   const logo = typeof BRAND_LOGOS !== 'undefined' && BRAND_LOGOS[s.brand], ini = esc(initials(s.brand));
   const inner = logo ? `<img src="${esc(logo)}" alt="">` : ini;
@@ -136,14 +133,16 @@ function renderShowrooms(){
     if(st.loc) l = l.map(s=>({...s,_d:dist(st.loc.lat,st.loc.lng,s.lat,s.lng)})).sort((a,b)=>a._d-b._d);
     
     if($('showroomCount')) $('showroomCount').textContent = nf(l.length) + L('টি শোরুম',' showrooms');
+    
+    // DOM-এ শুধু ২৪টি দেখাবে (পেজিনেশনের জন্য)
     const toRender = l.slice(0, st.limit);
     if($('showroomGrid')) $('showroomGrid').innerHTML = toRender.map(s=>srCard(s)).join('') || `<div class="empty">${L('কোনো শোরুম নেই','No showrooms')}</div>`;
     if($('moreBtn')) $('moreBtn').style.display = l.length > st.limit ? 'block' : 'none';
     
     if(layer) layer.clearLayers();
     
-    // 🚨 ম্যাপে মার্কার (ডট/লোগো) লোড করা হচ্ছে
-    toRender.filter(s => !st.mapBrand || s.brand === st.mapBrand).forEach(s => { 
+    // 🚨 ম্যাপে সবগুলো শোরুমের পিন দেখাবে (শুধু ২৪টি নয়)
+    l.filter(s => !st.mapBrand || s.brand === st.mapBrand).forEach(s => { 
       if(isFinite(s.lat) && isFinite(s.lng) && layer) {
         L_.marker([s.lat,s.lng],{icon:pinIcon(s)}).bindPopup(`<b>${esc(s.name)}</b><br>${esc(s.address)}<br><a href="${dir(s)}" target="_blank" rel="noopener">Direction</a>${s.phone?`<a href="${tel(s.phone)}">Call</a>`:''}${wa(s.phone)?`<a href="${wa(s.phone)}" target="_blank" rel="noopener">WhatsApp</a>`:''}`).addTo(layer); 
       }
@@ -160,7 +159,6 @@ function renderLegend(){
   } catch(e) {}
 }
 
-// 🚨 ব্যানার স্লাইডার ফাংশন ফিরিয়ে আনা হলো
 function renderBanner(){
   try {
     const el = $('brandBanner'); if(!el) return;
@@ -221,13 +219,13 @@ if($('searchInput')) $('searchInput').addEventListener('input', e => { st.q=e.ta
 let clicks=0, timer; 
 if($('mainLogo')) $('mainLogo').addEventListener('click', e => { clicks++; clearTimeout(timer); if(clicks>=5){ clicks=0; if($('adminModal')) $('adminModal').classList.add('show'); } else timer=setTimeout(()=>clicks=0,2000); });
 
-// 🚨 ম্যাপ ইনিশিয়ালাইজেশন (বাংলাদেশের বাউন্ডারি ফিরিয়ে আনা হলো)
+// 🚨 ম্যাপ ইনিশিয়ালাইজেশন (বাংলাদেশের বাউন্ডারি)
 const L_ = window.L;
 map = L_.map('map',{
     center:[23.8,90.4],
     zoom:7,
     minZoom:6,
-    maxBounds:[[19.5,86.5],[28,94.5]], // বাংলাদেশের সীমানা
+    maxBounds:[[19.5,86.5],[28,94.5]],
     maxBoundsViscosity:0.9
 }); 
 L_.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map); 
@@ -242,9 +240,9 @@ import('./firebase.js').then(fb => {
     submitListing = fb.submitListing;
     logLead = fb.logLead;
 
-    const refresh = async () => {
+    const refresh = async (force = false) => {
         try {
-            const r = await loadRemote();
+            const r = await loadRemote(force); // force=true দিলে ক্যাশে বাইপাস করবে
             bikes = merge(typeof BIKES !== 'undefined' ? BIKES : [], r.bikes || []); 
             banners = r.banners || {}; 
             offers = r.offers || [];
@@ -255,6 +253,8 @@ import('./firebase.js').then(fb => {
             renderAll();
         } catch(e) { console.error(e); }
     };
-    initAdmin({getBikes: () => bikes, getShowrooms: () => showrooms, refresh});
-    refresh(); 
+    
+    // অ্যাডমিন প্যানেল থেকে কিছু আপডেট করলে force=true পাঠাবে, যাতে ক্যাশে ক্লিয়ার হয়ে নতুন ডেটা আসে
+    initAdmin({getBikes: () => bikes, getShowrooms: () => showrooms, refresh: () => refresh(true)});
+    refresh(false); // প্রথমবার পেজ লোডে ক্যাশে চেক করবে
 }).catch(err => console.error(err));
