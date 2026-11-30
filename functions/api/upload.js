@@ -1,17 +1,20 @@
 export async function onRequest(context) {
+  // 1. CORS হেডার সেট করা (ব্রাউজারকে অনুমতি দেওয়ার জন্য)
   const corsHeaders = {
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
   };
 
+  // 2. OPTIONS রিকোয়েস্ট হ্যান্ডেল করা (৪০৫ এরর সমাধানের জন্য)
   if (context.request.method === 'OPTIONS') {
     return new Response(null, { headers: corsHeaders, status: 204 });
   }
 
+  // 3. POST রিকোয়েস্ট হ্যান্ডেল করা (ছবি আপলোড)
   if (context.request.method === 'POST') {
     try {
-      const bucket = context.env.MEDIA; 
+      const bucket = context.env.MEDIA; // R2 বাইন্ডিং
 
       if (!bucket) {
         return new Response(JSON.stringify({ error: 'R2 bucket (MEDIA) is not configured' }), {
@@ -27,16 +30,19 @@ export async function onRequest(context) {
       }
 
       const arrayBuffer = await context.request.arrayBuffer();
+      // ফাইলের নাম তৈরি করা (যেমন: img_16987654321.webp)
       const fileName = `img_${Date.now()}.webp`;
 
+      // R2-তে ছবি সেভ করা
       await bucket.put(fileName, arrayBuffer, {
         httpMetadata: { contentType: contentType }
       });
 
-      // 🚨 অত্যন্ত গুরুত্বপূর্ণ: এখানে r2.dev এর বদলে আপনার কাস্টম ডোমেইন দিন
-      // উদাহরণ: "https://media.evbike.bd" অথবা Cloudflare R2-তে আপনার দেওয়া নাম
+      // 🚨 এখানে আপনার R2 কাস্টম ডোমেইনটি বসানো হয়েছে (r2.dev এর বদলে)
+      // আপনি যদি অন্য কোনো ডোমেইন ব্যবহার করেন, তবে শুধু এই লাইনটি পরিবর্তন করুন
       const publicUrl = "https://media.evbike.bd"; 
 
+      // আপলোড সফল হলে পূর্ণাঙ্গ URL রিটার্ন করা
       return new Response(JSON.stringify({ url: `${publicUrl}/${fileName}` }), {
         status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' }
       });
@@ -48,5 +54,6 @@ export async function onRequest(context) {
     }
   }
 
+  // অন্য কোনো মেথড (যেমন GET) হলে 405 রিটার্ন করবে
   return new Response('Method Not Allowed', { status: 405, headers: corsHeaders });
 }
