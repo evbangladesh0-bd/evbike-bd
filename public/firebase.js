@@ -1,7 +1,7 @@
 // firebase.js
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
-// এখানে initializeFirestore যুক্ত করা হয়েছে
-import { initializeFirestore, collection, getDocs, getDoc, doc, updateDoc, deleteDoc, addDoc, setDoc, query, where, writeBatch } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+// এখানে initializeFirestore সরিয়ে শুধু getFirestore রাখা হলো
+import { getFirestore, collection, getDocs, getDoc, doc, updateDoc, deleteDoc, addDoc, setDoc, query, where, writeBatch } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, createUserWithEmailAndPassword } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
 
 const firebaseConfig = {
@@ -15,8 +15,8 @@ const firebaseConfig = {
 
 const app = initializeApp(firebaseConfig);
 
-// 🚨 এখানে ক্যাশে ডিজেবল (0) করে দেওয়া হয়েছে, যাতে সাথে সাথে ডেটা আপডেট হয়
-const db = initializeFirestore(app, { cacheSizeBytes: 0 }); 
+// 🚨 এখানে ক্যাশে বন্ধ করার চেষ্টা বাতিল করে আগের সাধারণ অবস্থায় ফেরা হলো
+const db = getFirestore(app); 
 const auth = getAuth(app);
 export { db, auth };
 
@@ -188,7 +188,6 @@ async function renderAdminBanners() {
 function drawBanners() {
     bnBrands = [...new Set(ctx.getBikes().map(b => b.brand))].sort();
     
-    // উপরে এবং নিচে সেভ বাটন
     const topSaveBtn = `<button class="btn-primary fb-btn" onclick="bnSave(this)" style="margin-bottom: 15px; background: #19c45e;">Save banners (উপরে)</button>`;
     const bottomSaveBtn = `<button class="btn-primary fb-btn" onclick="bnSave(this)" style="background: #19c45e;">Save banners (নিচে)</button><p class="fb-msg" id="bnMsg"></p>`;
 
