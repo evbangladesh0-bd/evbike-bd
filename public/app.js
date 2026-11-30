@@ -11,7 +11,7 @@ const num = p => { const d = String(p||'').replace(/\D/g,''); return d ? (d.star
 const tel = p => 'tel:+' + num(p), wa = (p, t) => /^8801\d{9}$/.test(num(p)) ? 'https://wa.me/' + num(p) + (t ? '?text=' + encodeURIComponent(t) : '') : '';
 const dir = s => `https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lng}`;
 const safeImg = u => /^(https:\/\/|\/img\/)/.test(u||'') ? esc(u) : '';
-function toast(m){ const t=$('toast'); t.textContent=m; t.classList.add('show'); clearTimeout(toast.t); toast.t=setTimeout(()=>t.classList.remove('show'),2200); }
+function toast(m){ const t=$('toast'); if(!t) return; t.textContent=m; t.classList.add('show'); clearTimeout(toast.t); toast.t=setTimeout(()=>t.classList.remove('show'),2200); }
 
 const I18N = {
   nav_bikes:['বাইক','Bikes'], nav_map:['ম্যাপ','Map'], nav_show:['শোরুম','Showrooms'], brands:['ব্র্যান্ড','Brands'],
@@ -28,13 +28,26 @@ const I18N = {
 
 function applyLang(){
   document.documentElement.lang = lang;
-  document.querySelectorAll('[data-i]').forEach(el => { const v = I18N[el.dataset.i][lang==='bn'?0:1]; el.hasAttribute('data-html') || /<|&/.test(v) ? el.innerHTML = v : el.textContent = v; });
-  document.querySelectorAll('[data-ip]').forEach(el => el.placeholder = I18N[el.dataset.ip][lang==='bn'?0:1]);
+  document.querySelectorAll('[data-i]').forEach(el => { 
+    const dict = I18N[el.dataset.i]; 
+    if(!dict) return; 
+    const v = dict[lang==='bn'?0:1]; 
+    el.hasAttribute('data-html') || /<|&/.test(v) ? el.innerHTML = v : el.textContent = v; 
+  });
+  document.querySelectorAll('[data-ip]').forEach(el => {
+    const dict = I18N[el.dataset.ip];
+    if(dict) el.placeholder = dict[lang==='bn'?0:1];
+  });
   if($('langBtn')) $('langBtn').textContent = L('English','বাংলা');
   renderAll();
 }
 
-const merge = (base, rem) => { const m = new Map(base.map(b => [b.id, b])); rem.forEach(r => m.set(r.id, {...m.get(r.id), ...r})); return [...m.values()].filter(b => !b.deleted); };
+const merge = (base, rem) => { 
+  const m = new Map(base.map(b => [b.id, b])); 
+  rem.forEach(r => m.set(r.id, {...m.get(r.id), ...r})); 
+  return [...m.values()].filter(b => !b.deleted); 
+};
+
 let bikes = typeof BIKES !== 'undefined' ? BIKES.slice() : [], showrooms = typeof SHOWROOMS !== 'undefined' ? SHOWROOMS.slice() : [];
 let banners = {}, offers = [];
 
@@ -45,26 +58,60 @@ const typeName = t => { const x = TYPES.find(y => y[0]===t); return x ? L(x[1],x
 const priceOk = p => st.price==='all' || (st.price==='u1'&&p<100000) || (st.price==='m'&&p>=100000&&p<=150000) || (st.price==='o'&&p>150000);
 
 const chip = (act, v, label, on) => `<button class="chip ${on?'active':''}" data-act="${act}" data-v="${esc(v)}">${esc(label)}</button>`;
+
 function renderChips(){
-  const brands = ['all', ...new Set(bikes.map(b=>b.brand))].sort((a,b)=>a==='all'?-1:b==='all'?1:a.localeCompare(b));
-  if($('brandChips')) $('brandChips').innerHTML = brands.map(b=>chip('brand',b,b==='all'?L('সব ব্র্যান্ড','All brands'):b,st.brand===b)).join('');
-  if($('priceChips')) $('priceChips').innerHTML = PRICES.map(([v,b,e])=>chip('price',v,L(b,e),st.price===v)).join('');
-  if($('typeChips')) $('typeChips').innerHTML = TYPES.filter(([v])=>v==='all'||bikes.some(b=>b.type===v)).map(([v,b,e])=>chip('type',v,L(b,e),st.type===v)).join('') + chip('offer','1',L('🔥 অফার আছে','🔥 Has offer'),st.offer);
-  const divs = ['all', ...new Set(showrooms.map(s=>s.division).filter(Boolean))].sort((a,b)=>a==='all'?-1:b==='all'?1:a.localeCompare(b));
-  if($('divChips')) $('divChips').innerHTML = divs.map(d=>chip('div',d,d==='all'?L('সব বিভাগ','All divisions'):d,st.div===d)).join('');
+  try {
+    const brands = ['all', ...new Set(bikes.map(b=>b.brand))].sort((a,b)=>a==='all'?-1:b==='all'?1:a.localeCompare(b));
+    if($('brandChips')) $('brandChips').innerHTML = brands.map(b=>chip('brand',b,b==='all'?L('সব ব্র্যান্ড','All brands'):b,st.brand===b)).join('');
+    if($('priceChips')) $('priceChips').innerHTML = PRICES.map(([v,b,e])=>chip('price',v,L(b,e),st.price===v)).join('');
+    if($('typeChips')) $('typeChips').innerHTML = TYPES.filter(([v])=>v==='all'||bikes.some(b=>b.type===v)).map(([v,b,e])=>chip('type',v,L(b,e),st.type===v)).join('') + chip('offer','1',L('🔥 অফার আছে','🔥 Has offer'),st.offer);
+    const divs = ['all', ...new Set(showrooms.map(s=>s.division).filter(Boolean))].sort((a,b)=>a==='all'?-1:b==='all'?1:a.localeCompare(b));
+    if($('divChips')) $('divChips').innerHTML = divs.map(d=>chip('div',d,d==='all'?L('সব বিভাগ','All divisions'):d,st.div===d)).join('');
+  } catch (e) { console.error("Error rendering chips", e); }
 }
 
 function renderBikes(){
-  const q = st.q.toLowerCase();
-  const list = bikes.filter(b => (st.brand==='all'||b.brand===st.brand) && (st.type==='all'||b.type===st.type) && priceOk(b.price) && (!st.offer || offersFor(b).length) && (!q || `${b.brand} ${b.name}`.toLowerCase().includes(q))).sort((a,b)=>a.price-b.price);
-  if($('resultCount')) $('resultCount').textContent = nf(list.length) + L('টি মডেল',' models');
-  if($('bikeGrid')) $('bikeGrid').innerHTML = list.length ? list.map(b => `<article class="bike-card">
-    <div class="thumb" data-act="open" data-v="${esc(b.id)}">${safeImg(b.image)?`<img src="${safeImg(b.image)}" alt="${esc(b.name)}" loading="lazy" style="${imgStyle(b)}" onerror="this.style.display='none';this.parentElement.innerHTML='🏍️';">`:'🏍️'}<span class="range-badge">${nf(b.range)} ${L('কিমি','km')}</span></div>
-    <div class="body"><div class="brandline">${esc(b.brand)}</div><h3>${esc(b.name)}</h3>
-      <div class="price"><small>${L('আনুমানিক দাম','Est. price')}</small>${tk(b.price)}</div>${offerBadge(b)}
-      <div class="spec-row"><div><b>${nf(b.range)} ${L('কিমি','km')}</b><small>${L('রেঞ্জ','Range')}</small></div><div><b>${nf(b.speed)}</b><small>${L('টপ স্পিড','Top speed')}</small></div><div><b>${nf(b.motor)}W</b><small>${L('মোটর','Motor')}</small></div></div>
-      <div class="btns"><button class="btn-primary" data-act="open" data-v="${esc(b.id)}">${L('বিস্তারিত','Details')}</button></div></div></article>`).join('')
-    : `<div class="empty" style="grid-column:1/-1">${L('কোনো মডেল মেলেনি। ফিল্টার বদলে দেখুন।','No models found. Try changing filters.')}</div>`;
+  try {
+    const q = st.q.toLowerCase();
+    const list = bikes.filter(b => (st.brand==='all'||b.brand===st.brand) && (st.type==='all'||b.type===st.type) && priceOk(b.price) && (!st.offer || offersFor(b).length) && (!q || `${b.brand} ${b.name}`.toLowerCase().includes(q))).sort((a,b)=>a.price-b.price);
+    
+    if($('resultCount')) $('resultCount').textContent = nf(list.length) + L('টি মডেল',' models');
+    
+    if($('bikeGrid')) {
+      if(!list.length) {
+        $('bikeGrid').innerHTML = `<div class="empty" style="grid-column:1/-1">${L('কোনো মডেল মেলেনি। ফিল্টার বদলে দেখুন।','No models found. Try changing filters.')}</div>`;
+        return;
+      }
+      
+      const html = list.map(b => {
+        try {
+          return `<article class="bike-card">
+            <div class="thumb" data-act="open" data-v="${esc(b.id)}">
+              ${safeImg(b.image)?`<img src="${safeImg(b.image)}" alt="${esc(b.name)}" loading="lazy" style="${imgStyle(b)}" onerror="this.style.display='none';this.parentElement.innerHTML='🏍️';">`:'🏍️'}
+              <span class="range-badge">${nf(b.range)} ${L('কিমি','km')}</span>
+            </div>
+            <div class="body">
+              <div class="brandline">${esc(b.brand)}</div>
+              <h3>${esc(b.name)}</h3>
+              <div class="price"><small>${L('আনুমানিক দাম','Est. price')}</small>${tk(b.price)}</div>
+              ${offerBadge(b)}
+              <div class="spec-row">
+                <div><b>${nf(b.range)} ${L('কিমি','km')}</b><small>${L('রেঞ্জ','Range')}</small></div>
+                <div><b>${nf(b.speed)}</b><small>${L('টপ স্পিড','Top speed')}</small></div>
+                <div><b>${nf(b.motor)}W</b><small>${L('মোটর','Motor')}</small></div>
+              </div>
+              <div class="btns"><button class="btn-primary" data-act="open" data-v="${esc(b.id)}">${L('বিস্তারিত','Details')}</button></div>
+            </div>
+          </article>`;
+        } catch (err) {
+          console.error("Bike render error:", b, err);
+          return '';
+        }
+      }).join('');
+      
+      $('bikeGrid').innerHTML = html;
+    }
+  } catch (e) { console.error("Error in renderBikes", e); }
 }
 
 const msgFor = (b, o) => 'আসসালামু আলাইকুম, আমি evbike.bd থেকে আপনাদের শোরুমের তথ্য পেয়েছি। ' + (b && o ? `আপনাদের অফারে ${b.brand} ${b.name} ৳${(+o.price).toLocaleString('en-US')} দেখেছি। এটা কি এখনো আছে? বিস্তারিত: https://evbike.bd/#bike-${b.id}` : b ? `${b.brand} ${b.name} (সাইটে দেখানো দাম ৳${(+b.price).toLocaleString('en-US')}) সম্পর্কে জানতে চাই। বাইকটি কি স্টকে আছে? বিস্তারিত: https://evbike.bd/#bike-${b.id}` : 'আপনাদের ইভি বাইকগুলো সম্পর্কে জানতে চাই।');
@@ -89,24 +136,35 @@ function pinIcon(s){
 
 let map, layer;
 function renderShowrooms(){
-  let l = showrooms.filter(s => st.div==='all' || s.division===st.div);
-  if(st.loc) l = l.map(s=>({...s,_d:dist(st.loc.lat,st.loc.lng,s.lat,s.lng)})).sort((a,b)=>a._d-b._d);
-  if($('showroomCount')) $('showroomCount').textContent = nf(l.length) + L('টি শোরুম',' showrooms');
-  if($('showroomGrid')) $('showroomGrid').innerHTML = l.slice(0, st.limit).map(s=>srCard(s)).join('') || `<div class="empty">${L('কোনো শোরুম নেই','No showrooms')}</div>`;
-  if($('moreBtn')) $('moreBtn').style.display = l.length > st.limit ? 'block' : 'none';
-  if(layer) layer.clearLayers();
-  l.filter(s => !st.mapBrand || s.brand === st.mapBrand).forEach(s => { if(isFinite(s.lat)&&isFinite(s.lng) && layer) L_.marker([s.lat,s.lng],{icon:pinIcon(s)}).bindPopup(`<b>${esc(s.name)}</b><br>${esc(s.address)}<br><a href="${dir(s)}" target="_blank" rel="noopener">Direction</a>${s.phone?`<a href="${tel(s.phone)}">Call</a>`:''}${wa(s.phone)?`<a href="${wa(s.phone)}" target="_blank" rel="noopener">WhatsApp</a>`:''}`).addTo(layer); });
-  if(st.mapBrand && layer){ try{ map.fitBounds(layer.getBounds().pad(.2)); }catch{} }
+  try {
+    let l = showrooms.filter(s => st.div==='all' || s.division===st.div);
+    if(st.loc) l = l.map(s=>({...s,_d:dist(st.loc.lat,st.loc.lng,s.lat,s.lng)})).sort((a,b)=>a._d-b._d);
+    if($('showroomCount')) $('showroomCount').textContent = nf(l.length) + L('টি শোরুম',' showrooms');
+    if($('showroomGrid')) $('showroomGrid').innerHTML = l.slice(0, st.limit).map(s=>srCard(s)).join('') || `<div class="empty">${L('কোনো শোরুম নেই','No showrooms')}</div>`;
+    if($('moreBtn')) $('moreBtn').style.display = l.length > st.limit ? 'block' : 'none';
+    if(layer) layer.clearLayers();
+    l.filter(s => !st.mapBrand || s.brand === st.mapBrand).forEach(s => { 
+      if(isFinite(s.lat)&&isFinite(s.lng) && layer) L_.marker([s.lat,s.lng],{icon:pinIcon(s)}).bindPopup(`<b>${esc(s.name)}</b><br>${esc(s.address)}<br><a href="${dir(s)}" target="_blank" rel="noopener">Direction</a>${s.phone?`<a href="${tel(s.phone)}">Call</a>`:''}${wa(s.phone)?`<a href="${wa(s.phone)}" target="_blank" rel="noopener">WhatsApp</a>`:''}`).addTo(layer); 
+    });
+    if(st.mapBrand && layer){ try{ map.fitBounds(layer.getBounds().pad(.2)); }catch{} }
+  } catch(e) { console.error("Showrooms render error", e); }
 }
 
 function renderLegend(){
-  const lg = $('mapLegend'); if(!lg) return;
-  lg.classList.toggle('has-sel', !!st.mapBrand);
-  lg.innerHTML = [...new Set(showrooms.map(s=>s.brand))].sort().map(b=>`<span data-act="legend" data-v="${esc(b)}" class="${st.mapBrand===b?'on':''}"><i style="background:${brandColor(b)}"></i>${esc(b)}</span>`).join('');
+  try {
+    const lg = $('mapLegend'); if(!lg) return;
+    lg.classList.toggle('has-sel', !!st.mapBrand);
+    lg.innerHTML = [...new Set(showrooms.map(s=>s.brand))].sort().map(b=>`<span data-act="legend" data-v="${esc(b)}" class="${st.mapBrand===b?'on':''}"><i style="background:${brandColor(b)}"></i>${esc(b)}</span>`).join('');
+  } catch(e) { console.error("Legend error", e); }
 }
 
 function renderAll(){
-  renderLegend(); renderChips(); renderBikes(); renderShowrooms(); renderBanner();
+  try { renderLegend(); } catch(e) { console.error(e); }
+  try { renderChips(); } catch(e) { console.error(e); }
+  try { renderBikes(); } catch(e) { console.error(e); }
+  try { renderShowrooms(); } catch(e) { console.error(e); }
+  try { renderBanner(); } catch(e) { console.error(e); }
+  
   if($('statBikes')) $('statBikes').textContent = nf(bikes.length)+'+'; 
   if($('statBrands')) $('statBrands').textContent = nf(new Set(bikes.map(b=>b.brand)).size)+'+'; 
   if($('statShowrooms')) $('statShowrooms').textContent = nf(showrooms.length)+'+';
@@ -158,7 +216,7 @@ document.addEventListener('click', e => {
   if(a==='near') return nearMe();
   if(a==='goto') return $(t.dataset.id).scrollIntoView({behavior:'smooth'});
   if(a==='lang'){ lang = lang==='bn'?'en':'bn'; try{ localStorage.setItem('lang',lang); }catch{} applyLang(); }
-  if(a==='open-listing'){ $('listingModal').classList.add('show'); document.body.style.overflow='hidden'; }
+  if(a==='open-listing'){ if($('listingModal')) { $('listingModal').classList.add('show'); document.body.style.overflow='hidden'; } }
 });
 
 document.addEventListener('keydown', e => { if(e.key==='Escape') closeAll(); });
@@ -166,7 +224,7 @@ if($('searchInput')) $('searchInput').addEventListener('input', e => { st.q=e.ta
 if($('searchForm')) $('searchForm').addEventListener('submit', e => { e.preventDefault(); $('bikes').scrollIntoView({behavior:'smooth'}); });
 
 let clicks=0, timer; 
-if($('mainLogo')) $('mainLogo').addEventListener('click', e => { clicks++; clearTimeout(timer); if(clicks>=5){ e.preventDefault(); clicks=0; $('adminModal').classList.add('show'); } else timer=setTimeout(()=>clicks=0,2000); });
+if($('mainLogo')) $('mainLogo').addEventListener('click', e => { clicks++; clearTimeout(timer); if(clicks>=5){ e.preventDefault(); clicks=0; if($('adminModal')) $('adminModal').classList.add('show'); } else timer=setTimeout(()=>clicks=0,2000); });
 
 if($('listingForm')) $('listingForm').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -189,15 +247,17 @@ if($('listingForm')) $('listingForm').addEventListener('submit', async (e) => {
 });
 
 function renderBanner(){
-  const el = $('brandBanner'); if(!el) return;
-  const by = {}; bikes.forEach(b => (by[b.brand] ||= []).push(b));
-  const list = Object.keys(by).filter(k => !(banners[k] && banners[k].hidden)).sort((a,b) => by[b].length - by[a].length || a.localeCompare(b));
-  el.innerHTML = list.map(k => {
-    const items = by[k], min = Math.min(...items.map(i => i.price)), cfg = banners[k] || {};
-    const img = safeImg(cfg.image) || safeImg((items.find(i => safeImg(i.image)) || {}).image);
-    const logo = typeof BRAND_LOGOS !== 'undefined' && BRAND_LOGOS[k];
-    return `<div class="bn-slide" data-act="banner" data-v="${esc(k)}" style="--c:${brandColor(k)}">${img ? `<img class="bn-img" src="${img}" alt="${esc(k)}" loading="lazy" style="object-fit:${cfg.fit === 'contain' ? 'contain' : 'cover'};object-position:${esc(cfg.pos || '50% 50%')}; background:#e8f5ee;" onerror="this.style.display='none';">` : ''}<div class="bn-txt">${logo ? `<img class="bn-logo" src="${esc(logo)}" alt="">` : ''}<h3>${esc(cfg.title || k)}</h3><p>${nf(items.length)} ${L('টি মডেল','models')} • ${L('দাম শুরু','From')} ${tk(min)}</p><span class="bn-btn">${L('সব বাইক দেখুন','View all bikes')} →</span></div></div>`;
-  }).join('');
+  try {
+    const el = $('brandBanner'); if(!el) return;
+    const by = {}; bikes.forEach(b => (by[b.brand] ||= []).push(b));
+    const list = Object.keys(by).filter(k => !(banners[k] && banners[k].hidden)).sort((a,b) => by[b].length - by[a].length || a.localeCompare(b));
+    el.innerHTML = list.map(k => {
+      const items = by[k], min = Math.min(...items.map(i => i.price)), cfg = banners[k] || {};
+      const img = safeImg(cfg.image) || safeImg((items.find(i => safeImg(i.image)) || {}).image);
+      const logo = typeof BRAND_LOGOS !== 'undefined' && BRAND_LOGOS[k];
+      return `<div class="bn-slide" data-act="banner" data-v="${esc(k)}" style="--c:${brandColor(k)}">${img ? `<img class="bn-img" src="${img}" alt="${esc(k)}" loading="lazy" style="object-fit:${cfg.fit === 'contain' ? 'contain' : 'cover'};object-position:${esc(cfg.pos || '50% 50%')}; background:#e8f5ee;" onerror="this.style.display='none';">` : ''}<div class="bn-txt">${logo ? `<img class="bn-logo" src="${esc(logo)}" alt="">` : ''}<h3>${esc(cfg.title || k)}</h3><p>${nf(items.length)} ${L('টি মডেল','models')} • ${L('দাম শুরু','From')} ${tk(min)}</p><span class="bn-btn">${L('সব বাইক দেখুন','View all bikes')} →</span></div></div>`;
+    }).join('');
+  } catch(e) { console.error("Banner render error", e); }
 }
 let bnPause = 0;
 const bnNext = d => { const t = $('brandBanner'); if(!t) return; const w = t.clientWidth; if(d > 0 && t.scrollLeft + w >= t.scrollWidth - 4) t.scrollTo({left:0, behavior:'smooth'}); else t.scrollBy({left:d*w, behavior:'smooth'}); };
@@ -218,7 +278,7 @@ document.addEventListener('click', e => { const a = e.target.closest('[data-lead
 const route = () => {
   const h = location.hash;
   if(h.startsWith('#bike-')) openBike(decodeURIComponent(h.slice(6)));
-  else if(h === '#list'){ $('listingModal').classList.add('show'); document.body.style.overflow = 'hidden'; }
+  else if(h === '#list'){ if($('listingModal')) { $('listingModal').classList.add('show'); document.body.style.overflow = 'hidden'; } }
 };
 window.addEventListener('hashchange', route);
 
@@ -242,10 +302,10 @@ layer = (L_.markerClusterGroup ? L_.markerClusterGroup({maxClusterRadius:50,show
 const labels = () => $('map').classList.toggle('show-labels', map.getZoom() >= 9); 
 map.on('zoomend', labels); labels();
 
-// 1. ডিফল্ট ডেটা (data.js) দিয়ে সাথে সাথে সাইট রেন্ডার হবে (০ সেকেন্ড)
+// 1. ডিফল্ট ডেটা দিয়ে সাইট রেন্ডার
 applyLang();
 
-// 2. Firebase ব্যাকগ্রাউন্ডে লোড হবে, ডেটা পেলে আপডেট করবে
+// 2. Firebase ব্যাকগ্রাউন্ডে লোড হবে
 import('./firebase.js').then(fb => {
     loadRemote = fb.loadRemote;
     initAdmin = fb.initAdmin;
@@ -253,7 +313,7 @@ import('./firebase.js').then(fb => {
     logLead = fb.logLead;
 
     const refresh = async () => {
-        // ১. লোকাল ক্যাশে থেকে ডেটা নিয়ে সাথে সাথে দেখাবে (যদি ক্যাশে থাকে)
+        // লোকাল ক্যাশে থেকে ডেটা
         const cached = localStorage.getItem('evbike_cached_data');
         if (cached) {
             try {
@@ -269,10 +329,9 @@ import('./firebase.js').then(fb => {
             } catch(e) { console.warn("Cache parse error", e); }
         }
 
-        // ২. ফায়ারবেস থেকে নতুন ডেটা নিয়ে আপডেট করবে
+        // ফায়ারবেস থেকে নতুন ডেটা
         try {
             const r = await loadRemote();
-            // 🚨 try-catch যুক্ত করা হলো যাতে স্টোরেজ ফুল হলেও সাইট ক্র্যাশ না করে
             try {
                 localStorage.setItem('evbike_cached_data', JSON.stringify(r)); 
             } catch (e) {
@@ -294,7 +353,7 @@ import('./firebase.js').then(fb => {
     };
 
     initAdmin({getBikes: () => bikes, getShowrooms: () => showrooms, refresh});
-    refresh(); // ফায়ারবেস থেকে ডেটা আনবে
+    refresh(); 
 }).catch(err => {
     console.error("Failed to load Firebase module", err);
 });
