@@ -1,5 +1,4 @@
 // app.js
-// ⚠️ Firebase-এর স্ট্যাটিক ইমপোর্ট সরিয়ে দেওয়া হয়েছে যাতে সাইট ফাস্ট লোড হয়
 let loadRemote, initAdmin, submitListing, logLead;
 
 const $ = id => document.getElementById(id);
@@ -26,16 +25,19 @@ const I18N = {
   eb_show:['ঠিকানা • ফোন • WhatsApp • Direction','Address • Phone • WhatsApp • Direction'],
   t_show:['কাছের শোরুমে টেস্ট রাইড নিন','Take a Test Ride at a Showroom Near You'], more:['আরো দেখুন','Show more']
 };
+
 function applyLang(){
   document.documentElement.lang = lang;
   document.querySelectorAll('[data-i]').forEach(el => { const v = I18N[el.dataset.i][lang==='bn'?0:1]; el.hasAttribute('data-html') || /<|&/.test(v) ? el.innerHTML = v : el.textContent = v; });
   document.querySelectorAll('[data-ip]').forEach(el => el.placeholder = I18N[el.dataset.ip][lang==='bn'?0:1]);
-  $('langBtn').textContent = L('English','বাংলা');
+  if($('langBtn')) $('langBtn').textContent = L('English','বাংলা');
   renderAll();
 }
 
 const merge = (base, rem) => { const m = new Map(base.map(b => [b.id, b])); rem.forEach(r => m.set(r.id, {...m.get(r.id), ...r})); return [...m.values()].filter(b => !b.deleted); };
-let bikes = BIKES.slice(), showrooms = SHOWROOMS.slice();
+let bikes = typeof BIKES !== 'undefined' ? BIKES.slice() : [], showrooms = typeof SHOWROOMS !== 'undefined' ? SHOWROOMS.slice() : [];
+let banners = {}, offers = [];
+
 const st = {offer:false, mapBrand:'', brand:'all', price:'all', type:'all', div:'all', q:'', limit:24, loc:null};
 const PRICES = [['all','সব দাম','Any price'],['u1','১ লাখের নিচে','Under 1 lakh'],['m','১–১.৫ লাখ','1–1.5 lakh'],['o','১.৫ লাখ+','1.5 lakh+']];
 const TYPES = [['all','সব ধরন','All types'],['Scooter','স্কুটার','Scooter'],['Sport','স্পোর্ট','Sport'],['Motorcycle','মোটরসাইকেল','Motorcycle']];
@@ -45,17 +47,18 @@ const priceOk = p => st.price==='all' || (st.price==='u1'&&p<100000) || (st.pric
 const chip = (act, v, label, on) => `<button class="chip ${on?'active':''}" data-act="${act}" data-v="${esc(v)}">${esc(label)}</button>`;
 function renderChips(){
   const brands = ['all', ...new Set(bikes.map(b=>b.brand))].sort((a,b)=>a==='all'?-1:b==='all'?1:a.localeCompare(b));
-  $('brandChips').innerHTML = brands.map(b=>chip('brand',b,b==='all'?L('সব ব্র্যান্ড','All brands'):b,st.brand===b)).join('');
-  $('priceChips').innerHTML = PRICES.map(([v,b,e])=>chip('price',v,L(b,e),st.price===v)).join('');
-  $('typeChips').innerHTML = TYPES.filter(([v])=>v==='all'||bikes.some(b=>b.type===v)).map(([v,b,e])=>chip('type',v,L(b,e),st.type===v)).join('') + chip('offer','1',L('🔥 অফার আছে','🔥 Has offer'),st.offer);
+  if($('brandChips')) $('brandChips').innerHTML = brands.map(b=>chip('brand',b,b==='all'?L('সব ব্র্যান্ড','All brands'):b,st.brand===b)).join('');
+  if($('priceChips')) $('priceChips').innerHTML = PRICES.map(([v,b,e])=>chip('price',v,L(b,e),st.price===v)).join('');
+  if($('typeChips')) $('typeChips').innerHTML = TYPES.filter(([v])=>v==='all'||bikes.some(b=>b.type===v)).map(([v,b,e])=>chip('type',v,L(b,e),st.type===v)).join('') + chip('offer','1',L('🔥 অফার আছে','🔥 Has offer'),st.offer);
   const divs = ['all', ...new Set(showrooms.map(s=>s.division).filter(Boolean))].sort((a,b)=>a==='all'?-1:b==='all'?1:a.localeCompare(b));
-  $('divChips').innerHTML = divs.map(d=>chip('div',d,d==='all'?L('সব বিভাগ','All divisions'):d,st.div===d)).join('');
+  if($('divChips')) $('divChips').innerHTML = divs.map(d=>chip('div',d,d==='all'?L('সব বিভাগ','All divisions'):d,st.div===d)).join('');
 }
+
 function renderBikes(){
   const q = st.q.toLowerCase();
   const list = bikes.filter(b => (st.brand==='all'||b.brand===st.brand) && (st.type==='all'||b.type===st.type) && priceOk(b.price) && (!st.offer || offersFor(b).length) && (!q || `${b.brand} ${b.name}`.toLowerCase().includes(q))).sort((a,b)=>a.price-b.price);
-  $('resultCount').textContent = nf(list.length) + L('টি মডেল',' models');
-  $('bikeGrid').innerHTML = list.length ? list.map(b => `<article class="bike-card">
+  if($('resultCount')) $('resultCount').textContent = nf(list.length) + L('টি মডেল',' models');
+  if($('bikeGrid')) $('bikeGrid').innerHTML = list.length ? list.map(b => `<article class="bike-card">
     <div class="thumb" data-act="open" data-v="${esc(b.id)}">${safeImg(b.image)?`<img src="${safeImg(b.image)}" alt="${esc(b.name)}" loading="lazy" style="${imgStyle(b)}" onerror="this.style.display='none';this.parentElement.innerHTML='🏍️';">`:'🏍️'}<span class="range-badge">${nf(b.range)} ${L('কিমি','km')}</span></div>
     <div class="body"><div class="brandline">${esc(b.brand)}</div><h3>${esc(b.name)}</h3>
       <div class="price"><small>${L('আনুমানিক দাম','Est. price')}</small>${tk(b.price)}</div>${offerBadge(b)}
@@ -63,6 +66,7 @@ function renderBikes(){
       <div class="btns"><button class="btn-primary" data-act="open" data-v="${esc(b.id)}">${L('বিস্তারিত','Details')}</button></div></div></article>`).join('')
     : `<div class="empty" style="grid-column:1/-1">${L('কোনো মডেল মেলেনি। ফিল্টার বদলে দেখুন।','No models found. Try changing filters.')}</div>`;
 }
+
 const msgFor = (b, o) => 'আসসালামু আলাইকুম, আমি evbike.bd থেকে আপনাদের শোরুমের তথ্য পেয়েছি। ' + (b && o ? `আপনাদের অফারে ${b.brand} ${b.name} ৳${(+o.price).toLocaleString('en-US')} দেখেছি। এটা কি এখনো আছে? বিস্তারিত: https://evbike.bd/#bike-${b.id}` : b ? `${b.brand} ${b.name} (সাইটে দেখানো দাম ৳${(+b.price).toLocaleString('en-US')}) সম্পর্কে জানতে চাই। বাইকটি কি স্টকে আছে? বিস্তারিত: https://evbike.bd/#bike-${b.id}` : 'আপনাদের ইভি বাইকগুলো সম্পর্কে জানতে চাই।');
 const ld = (s, b) => `data-brand="${esc(s.brand)}" data-dealer="${esc(s.name)}" data-area="${esc(s.area)}" data-bike="${b ? esc(b.brand + ' ' + b.name) : ''}"`;
 const srCard = (s, b) => `<article class="sr-card ${s._d!=null&&s._d<15?'near':''}">
@@ -87,21 +91,25 @@ let map, layer;
 function renderShowrooms(){
   let l = showrooms.filter(s => st.div==='all' || s.division===st.div);
   if(st.loc) l = l.map(s=>({...s,_d:dist(st.loc.lat,st.loc.lng,s.lat,s.lng)})).sort((a,b)=>a._d-b._d);
-  $('showroomCount').textContent = nf(l.length) + L('টি শোরুম',' showrooms');
-  $('showroomGrid').innerHTML = l.slice(0, st.limit).map(s=>srCard(s)).join('') || `<div class="empty">${L('কোনো শোরুম নেই','No showrooms')}</div>`;
-  $('moreBtn').style.display = l.length > st.limit ? 'block' : 'none';
-  layer.clearLayers();
-  l.filter(s => !st.mapBrand || s.brand === st.mapBrand).forEach(s => { if(isFinite(s.lat)&&isFinite(s.lng)) L_.marker([s.lat,s.lng],{icon:pinIcon(s)}).bindPopup(`<b>${esc(s.name)}</b><br>${esc(s.address)}<br><a href="${dir(s)}" target="_blank" rel="noopener">Direction</a>${s.phone?`<a href="${tel(s.phone)}">Call</a>`:''}${wa(s.phone)?`<a href="${wa(s.phone)}" target="_blank" rel="noopener">WhatsApp</a>`:''}`).addTo(layer); });
-  if(st.mapBrand){ try{ map.fitBounds(layer.getBounds().pad(.2)); }catch{} }
+  if($('showroomCount')) $('showroomCount').textContent = nf(l.length) + L('টি শোরুম',' showrooms');
+  if($('showroomGrid')) $('showroomGrid').innerHTML = l.slice(0, st.limit).map(s=>srCard(s)).join('') || `<div class="empty">${L('কোনো শোরুম নেই','No showrooms')}</div>`;
+  if($('moreBtn')) $('moreBtn').style.display = l.length > st.limit ? 'block' : 'none';
+  if(layer) layer.clearLayers();
+  l.filter(s => !st.mapBrand || s.brand === st.mapBrand).forEach(s => { if(isFinite(s.lat)&&isFinite(s.lng) && layer) L_.marker([s.lat,s.lng],{icon:pinIcon(s)}).bindPopup(`<b>${esc(s.name)}</b><br>${esc(s.address)}<br><a href="${dir(s)}" target="_blank" rel="noopener">Direction</a>${s.phone?`<a href="${tel(s.phone)}">Call</a>`:''}${wa(s.phone)?`<a href="${wa(s.phone)}" target="_blank" rel="noopener">WhatsApp</a>`:''}`).addTo(layer); });
+  if(st.mapBrand && layer){ try{ map.fitBounds(layer.getBounds().pad(.2)); }catch{} }
 }
+
 function renderLegend(){
   const lg = $('mapLegend'); if(!lg) return;
   lg.classList.toggle('has-sel', !!st.mapBrand);
   lg.innerHTML = [...new Set(showrooms.map(s=>s.brand))].sort().map(b=>`<span data-act="legend" data-v="${esc(b)}" class="${st.mapBrand===b?'on':''}"><i style="background:${brandColor(b)}"></i>${esc(b)}</span>`).join('');
 }
+
 function renderAll(){
   renderLegend(); renderChips(); renderBikes(); renderShowrooms(); renderBanner();
-  $('statBikes').textContent = nf(bikes.length)+'+'; $('statBrands').textContent = nf(new Set(bikes.map(b=>b.brand)).size)+'+'; $('statShowrooms').textContent = nf(showrooms.length)+'+';
+  if($('statBikes')) $('statBikes').textContent = nf(bikes.length)+'+'; 
+  if($('statBrands')) $('statBrands').textContent = nf(new Set(bikes.map(b=>b.brand)).size)+'+'; 
+  if($('statShowrooms')) $('statShowrooms').textContent = nf(showrooms.length)+'+';
 }
 
 function openBike(id){
@@ -110,7 +118,7 @@ function openBike(id){
   let l = showrooms.filter(s => s.brand.includes(b.brand) || b.brand.includes(s.brand));
   if(st.loc) l = l.map(s=>({...s,_d:dist(st.loc.lat,st.loc.lng,s.lat,s.lng)})).sort((a,c)=>a._d-c._d);
   const desc = b.desc || L(`${b.brand} ${b.name} — ${nf(b.range)} কিমি রেঞ্জ ও ${nf(b.speed)} কিমি/ঘণ্টা টপ স্পিড। শোরুমে টেস্ট রাইড নিয়ে দাম, স্টক ও ওয়ারেন্টি লিখিতভাবে নিশ্চিত করুন।`, `${b.brand} ${b.name} — ${nf(b.range)} km range and ${nf(b.speed)} km/h top speed. Take a test ride and confirm price, stock and warranty in writing.`);
-  $('bikeModalBody').innerHTML = `<button class="modal-close" data-act="close">✕</button>
+  if($('bikeModalBody')) $('bikeModalBody').innerHTML = `<button class="modal-close" data-act="close">✕</button>
     ${safeImg(b.image)?`<img src="${safeImg(b.image)}" alt="${esc(b.name)}" style="border-radius:12px;margin-bottom:14px; background:#e8f5ee;" onerror="this.style.display='none';">`:''}
     <span style="color:var(--brand);font-weight:800">${esc(b.brand)} • ${esc(typeName(b.type))}</span>
     <h2 style="font-size:26px;font-weight:800">${esc(b.name)}</h2><div style="font-size:26px;font-weight:800;margin-top:6px">${tk(b.price)}</div>
@@ -119,18 +127,18 @@ function openBike(id){
     <div class="modal-actions"><a class="p" href="https://evcharger.bd" target="_blank" rel="noopener">🔌 ${L('এই বাইকের চার্জার দেখুন','Find a charger')}</a></div>
     ${offerList(b)}<h4>${esc(b.brand)} ${L('-এর শোরুম',' showrooms')} (${nf(l.length)})</h4>
     <div class="showroom-grid">${l.slice(0,6).map(s=>srCard(s,b)).join('') || `<div class="empty">${L('এই ব্র্যান্ডের শোরুম এখনো তালিকায় নেই','No showrooms listed for this brand yet')}</div>`}</div>`;
-  $('bikeModal').classList.add('show'); document.body.style.overflow='hidden';
+  if($('bikeModal')) { $('bikeModal').classList.add('show'); document.body.style.overflow='hidden'; }
 }
 const closeAll = () => { document.querySelectorAll('.modal-overlay').forEach(m=>m.classList.remove('show')); document.body.style.overflow=''; };
 
 function nearMe(){
-  if(st.loc){ st.loc=null; $('nearBanner').classList.remove('show'); return renderShowrooms(); }
+  if(st.loc){ st.loc=null; if($('nearBanner')) $('nearBanner').classList.remove('show'); return renderShowrooms(); }
   if(!navigator.geolocation) return toast(L('এই ব্রাউজারে লোকেশন সাপোর্ট নেই','Location is not supported'));
   toast(L('অবস্থান খোঁজা হচ্ছে…','Finding your location…'));
   navigator.geolocation.getCurrentPosition(p => {
     st.loc = {lat:p.coords.latitude, lng:p.coords.longitude}; st.limit = 24;
-    $('nearBanner').classList.add('show'); map.setView([st.loc.lat,st.loc.lng], 11); renderShowrooms();
-    $('showrooms').scrollIntoView({behavior:'smooth'});
+    if($('nearBanner')) $('nearBanner').classList.add('show'); if(map) map.setView([st.loc.lat,st.loc.lng], 11); renderShowrooms();
+    if($('showrooms')) $('showrooms').scrollIntoView({behavior:'smooth'});
   }, () => toast(L('লোকেশনের অনুমতি পাওয়া যায়নি','Location permission denied')), {timeout:10000});
 }
 
@@ -152,14 +160,15 @@ document.addEventListener('click', e => {
   if(a==='lang'){ lang = lang==='bn'?'en':'bn'; try{ localStorage.setItem('lang',lang); }catch{} applyLang(); }
   if(a==='open-listing'){ $('listingModal').classList.add('show'); document.body.style.overflow='hidden'; }
 });
+
 document.addEventListener('keydown', e => { if(e.key==='Escape') closeAll(); });
-$('searchInput').addEventListener('input', e => { st.q=e.target.value.trim(); renderBikes(); });
-$('searchForm').addEventListener('submit', e => { e.preventDefault(); $('bikes').scrollIntoView({behavior:'smooth'}); });
+if($('searchInput')) $('searchInput').addEventListener('input', e => { st.q=e.target.value.trim(); renderBikes(); });
+if($('searchForm')) $('searchForm').addEventListener('submit', e => { e.preventDefault(); $('bikes').scrollIntoView({behavior:'smooth'}); });
 
 let clicks=0, timer; 
-$('mainLogo').addEventListener('click', e => { clicks++; clearTimeout(timer); if(clicks>=5){ e.preventDefault(); clicks=0; $('adminModal').classList.add('show'); } else timer=setTimeout(()=>clicks=0,2000); });
+if($('mainLogo')) $('mainLogo').addEventListener('click', e => { clicks++; clearTimeout(timer); if(clicks>=5){ e.preventDefault(); clicks=0; $('adminModal').classList.add('show'); } else timer=setTimeout(()=>clicks=0,2000); });
 
-$('listingForm').addEventListener('submit', async (e) => {
+if($('listingForm')) $('listingForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     if(!submitListing) return alert("Firebase is still loading. Please wait a moment.");
     const btn = e.target.querySelector('button[type="submit"]');
@@ -179,7 +188,6 @@ $('listingForm').addEventListener('submit', async (e) => {
     }
 });
 
-let banners = {};
 function renderBanner(){
   const el = $('brandBanner'); if(!el) return;
   const by = {}; bikes.forEach(b => (by[b.brand] ||= []).push(b));
@@ -194,8 +202,10 @@ function renderBanner(){
 let bnPause = 0;
 const bnNext = d => { const t = $('brandBanner'); if(!t) return; const w = t.clientWidth; if(d > 0 && t.scrollLeft + w >= t.scrollWidth - 4) t.scrollTo({left:0, behavior:'smooth'}); else t.scrollBy({left:d*w, behavior:'smooth'}); };
 setInterval(() => { if(!document.hidden && Date.now() > bnPause) bnNext(1); }, 5000);
-$('brandBanner').addEventListener('touchstart', () => { bnPause = Date.now() + 8000; }, {passive:true});
-$('brandBanner').addEventListener('mouseenter', () => { bnPause = Date.now() + 8000; });
+if($('brandBanner')){
+  $('brandBanner').addEventListener('touchstart', () => { bnPause = Date.now() + 8000; }, {passive:true});
+  $('brandBanner').addEventListener('mouseenter', () => { bnPause = Date.now() + 8000; });
+}
 
 const dayStr = () => new Date(Date.now() + 216e5).toISOString().slice(0, 10);
 function track(type, d){
@@ -212,7 +222,6 @@ const route = () => {
 };
 window.addEventListener('hashchange', route);
 
-let offers = [];
 const imgStyle = o => `object-fit:${o.imgFit === 'contain' ? 'contain' : 'cover'};object-position:${esc(o.imgPos || '50% 50%')};background:#e8f5ee;`;
 const offersFor = b => offers.filter(o => o.bikeId === b.id && o.until >= dayStr() && +o.price > 0 && +o.price < +b.price && showrooms.some(s => s.id === o.shopId)).sort((a, c) => a.price - c.price);
 const offerBadge = b => { const f = offersFor(b); return f.length ? `<div class="offer-badge">🔥 ${L('ডিলার অফার','Dealer offer')}: ${tk(f[0].price)} ${L('থেকে','from')} • ${tk(b.price - f[0].price)} ${L('কম','less')}${f.length > 1 ? ` • ${nf(f.length)} ${L('টি শোরুমে','showrooms')}` : ''}</div>` : ''; };
@@ -226,9 +235,12 @@ const offerList = b => {
 // 🚀 INITIALIZATION
 // ==========================================
 const L_ = window.L;
-$('year').textContent = new Date().getFullYear();
-map = L_.map('map',{center:[23.8,90.4],zoom:7,minZoom:6,maxBounds:[[19.5,86.5],[28,94.5]],maxBoundsViscosity:.9}); L_.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map); layer = (L_.markerClusterGroup ? L_.markerClusterGroup({maxClusterRadius:50,showCoverageOnHover:false}) : L_.layerGroup()).addTo(map);
-const labels = () => $('map').classList.toggle('show-labels', map.getZoom() >= 9); map.on('zoomend', labels); labels();
+if($('year')) $('year').textContent = new Date().getFullYear();
+map = L_.map('map',{center:[23.8,90.4],zoom:7,minZoom:6,maxBounds:[[19.5,86.5],[28,94.5]],maxBoundsViscosity:.9}); 
+L_.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map); 
+layer = (L_.markerClusterGroup ? L_.markerClusterGroup({maxClusterRadius:50,showCoverageOnHover:false}) : L_.layerGroup()).addTo(map);
+const labels = () => $('map').classList.toggle('show-labels', map.getZoom() >= 9); 
+map.on('zoomend', labels); labels();
 
 // 1. ডিফল্ট ডেটা (data.js) দিয়ে সাথে সাথে সাইট রেন্ডার হবে (০ সেকেন্ড)
 applyLang();
@@ -246,24 +258,34 @@ import('./firebase.js').then(fb => {
         if (cached) {
             try {
                 const r = JSON.parse(cached);
-                bikes = merge(BIKES, r.bikes); banners = r.banners || {}; offers = r.offers || [];
-                if(r.showrooms && r.showrooms.length){ const k = s => s.brand+'|'+s.name; showrooms = [...new Map([...SHOWROOMS, ...r.showrooms].map(s => [k(s), s])).values()]; }
+                bikes = merge(typeof BIKES !== 'undefined' ? BIKES : [], r.bikes || []); 
+                banners = r.banners || {}; 
+                offers = r.offers || [];
+                if(r.showrooms && r.showrooms.length){ 
+                    const k = s => s.brand+'|'+s.name; 
+                    showrooms = [...new Map([...(typeof SHOWROOMS !== 'undefined' ? SHOWROOMS : []), ...r.showrooms].map(s => [k(s), s])).values()]; 
+                }
                 renderAll();
-            } catch(e) {}
+            } catch(e) { console.warn("Cache parse error", e); }
         }
 
         // ২. ফায়ারবেস থেকে নতুন ডেটা নিয়ে আপডেট করবে
         try {
             const r = await loadRemote();
+            // 🚨 try-catch যুক্ত করা হলো যাতে স্টোরেজ ফুল হলেও সাইট ক্র্যাশ না করে
             try {
-    localStorage.setItem('evbike_cached_data', JSON.stringify(r));
-} catch (e) {
-    console.warn("লোকাল স্টোরেজ ফুল, ক্যাশে সেভ করা যায়নি।", e);
-    // চাইলে এখানে পুরোনো ক্যাশে মুছে ফেলতে পারেন:
-    // localStorage.removeItem('evbike_cached_data');
-}ে
-            bikes = merge(BIKES, r.bikes); banners = r.banners || {}; offers = r.offers || [];
-            if(r.showrooms.length){ const k = s => s.brand+'|'+s.name; showrooms = [...new Map([...SHOWROOMS, ...r.showrooms].map(s => [k(s), s])).values()]; }
+                localStorage.setItem('evbike_cached_data', JSON.stringify(r)); 
+            } catch (e) {
+                console.warn("Storage full, cache could not be saved", e);
+            }
+            
+            bikes = merge(typeof BIKES !== 'undefined' ? BIKES : [], r.bikes || []); 
+            banners = r.banners || {}; 
+            offers = r.offers || [];
+            if(r.showrooms && r.showrooms.length){ 
+                const k = s => s.brand+'|'+s.name; 
+                showrooms = [...new Map([...(typeof SHOWROOMS !== 'undefined' ? SHOWROOMS : []), ...r.showrooms].map(s => [k(s), s])).values()]; 
+            }
             renderAll();
             route();
         } catch(e) {
