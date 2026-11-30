@@ -1,6 +1,7 @@
 // firebase.js
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
-import { getFirestore, collection, getDocs, getDoc, doc, updateDoc, deleteDoc, addDoc, setDoc, query, where, writeBatch } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+// এখানে initializeFirestore যুক্ত করা হয়েছে
+import { initializeFirestore, collection, getDocs, getDoc, doc, updateDoc, deleteDoc, addDoc, setDoc, query, where, writeBatch } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, createUserWithEmailAndPassword } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
 
 const firebaseConfig = {
@@ -13,7 +14,9 @@ const firebaseConfig = {
 };
 
 const app = initializeApp(firebaseConfig);
-const db = getFirestore(app);
+
+// 🚨 এখানে ক্যাশে ডিজেবল (0) করে দেওয়া হয়েছে, যাতে সাথে সাথে ডেটা আপডেট হয়
+const db = initializeFirestore(app, { cacheSizeBytes: 0 }); 
 const auth = getAuth(app);
 export { db, auth };
 
@@ -182,12 +185,10 @@ async function renderAdminBanners() {
     try { const s = await getDoc(doc(db, "config", "banners")); bn = s.exists() ? (s.data().items || {}) : {}; } catch (e) { bn = {}; }
     drawBanners();
 }
-
-// === UPDATED drawBanners START ===
 function drawBanners() {
     bnBrands = [...new Set(ctx.getBikes().map(b => b.brand))].sort();
     
-    // উপরে এবং নিচে সেভ বাটন যুক্ত করা হলো
+    // উপরে এবং নিচে সেভ বাটন
     const topSaveBtn = `<button class="btn-primary fb-btn" onclick="bnSave(this)" style="margin-bottom: 15px; background: #19c45e;">Save banners (উপরে)</button>`;
     const bottomSaveBtn = `<button class="btn-primary fb-btn" onclick="bnSave(this)" style="background: #19c45e;">Save banners (নিচে)</button><p class="fb-msg" id="bnMsg"></p>`;
 
@@ -202,15 +203,10 @@ function drawBanners() {
         
     bnBrands.forEach((b, i) => prevImg('bn' + i, (bn[b] || {}).image));
 }
-// === UPDATED drawBanners END ===
-
 window.bnSet = (i, k, v) => { const b = bnBrands[i]; bn[b] = { ...(bn[b] || {}), [k]: v }; };
 window.bnUp = async (i, input) => { try { const u = await uploadImage(input.files[0]); syncPos(); bnSet(i, 'image', u); drawBanners(); } catch (e) { alert(e.message); } };
-
-// === UPDATED bnSave START ===
 window.bnSave = async (btn) => {
     try { 
-        // ক্লিক করার সাথে সাথে 'Saving...' দেখাবে
         const originalText = btn ? btn.textContent : 'Save banners';
         if(btn) { btn.textContent = 'Saving... (অপেক্ষা করুন)'; btn.disabled = true; }
         if($('bnMsg')) $('bnMsg').textContent = 'Saving...';
@@ -219,11 +215,9 @@ window.bnSave = async (btn) => {
         await setDoc(doc(db, "config", "banners"), { items: bn }); 
         await ctx.refresh(); 
         
-        // সেভ হওয়ার পর 'Saved' দেখাবে
         if($('bnMsg')) $('bnMsg').textContent = 'Saved ✓';
         if(btn) btn.textContent = 'Saved ✓';
 
-        // ২ সেকেন্ড পর বাটন আবার আগের অবস্থায় ফিরে আসবে
         setTimeout(() => { 
             if(btn) { btn.textContent = originalText; btn.disabled = false; } 
         }, 2000);
@@ -233,7 +227,6 @@ window.bnSave = async (btn) => {
         if(btn) { btn.textContent = 'Error!'; btn.disabled = false; }
     }
 };
-// === UPDATED bnSave END ===
 
 // ---- Stats tab ----
 let statRows = [];
