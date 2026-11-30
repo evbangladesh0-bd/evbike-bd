@@ -4,13 +4,14 @@ let loadRemote, initAdmin, submitListing, logLead;
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
-// 🚨 এখানে weserv.nl যোগ করা হয়েছে (ছবি অটোমেটিক ছোট ও ফাস্ট হবে)
-const safeImg = u => {
+// 🚨 এখানে weserv.nl ইমেজ অপ্টিমাইজার যুক্ত করা হয়েছে (ছবি ১ সেকেন্ডে লোড হবে)
+// w = width (ছবির প্রস্থ), q = quality (কোয়ালিটি)
+const safeImg = (u, w = 400) => {
     if (!u) return '';
     if (/^(https:\/\/|\/img\/)/.test(u)) {
         if (u.includes('.r2.dev/') || u.includes('media.evbike.bd')) {
             const rawUrl = u.replace('https://', '');
-            return `https://images.weserv.nl/?url=${encodeURIComponent(rawUrl)}&w=600&output=webp&q=75`;
+            return `https://images.weserv.nl/?url=${encodeURIComponent(rawUrl)}&w=${w}&output=webp&q=75`;
         }
         return esc(u);
     }
@@ -92,7 +93,7 @@ function renderBikes(){
         try {
           return `<article class="bike-card">
             <div class="thumb" data-act="open" data-v="${esc(b.id)}">
-              ${safeImg(b.image)?`<img src="${safeImg(b.image)}" alt="${esc(b.name)}" loading="lazy" style="${imgStyle(b)}" onerror="this.style.display='none';this.parentElement.innerHTML='🏍️';">`:'🏍️'}
+              ${safeImg(b.image, 400)?`<img src="${safeImg(b.image, 400)}" alt="${esc(b.name)}" loading="lazy" style="${imgStyle(b)}" onerror="this.style.display='none';this.parentElement.innerHTML='🏍️';">`:'🏍️'}
               <span class="range-badge">${nf(b.range)} ${L('কিমি','km')}</span>
             </div>
             <div class="body"><div class="brandline">${esc(b.brand)}</div><h3>${esc(b.name)}</h3>
@@ -120,10 +121,12 @@ const dist = (a,b,c,d) => { const r=x=>x*Math.PI/180, h=Math.sin(r(c-a)/2)**2+Ma
 const brandColor = b => { let h = 0; for(const c of b) h = (h*31 + c.charCodeAt(0)) % 360; return `hsl(${h} 65% 38%)`; };
 const initials = b => b.replace(/[^A-Za-z0-9 ]/g,'').split(' ').filter(Boolean).map(w=>w[0]).join('').slice(0,2).toUpperCase() || '?';
 
+// 🚨 ম্যাপের পিনে লোগো বা ডট ফিরিয়ে আনা হলো
 function pinIcon(s){
   const logo = typeof BRAND_LOGOS !== 'undefined' && BRAND_LOGOS[s.brand], ini = esc(initials(s.brand));
   const inner = logo ? `<img src="${esc(logo)}" alt="">` : ini;
-  return L_.divIcon({className:'ev-pin', html:`<span class="dot ${logo?'lg':''}" style="background:${brandColor(s.brand)}">${inner}</span><span class="lbl">${esc(s.brand)}</span>`, iconSize:[30,30], iconAnchor:[15,15], popupAnchor:[0,-15]});
+  const z = logo ? 40 : 30;
+  return L_.divIcon({className:'ev-pin', html:`<span class="dot ${logo?'lg':''}" style="background:${brandColor(s.brand)}">${inner}</span><span class="lbl">${esc(s.brand)}</span>`, iconSize:[z,z], iconAnchor:[z/2,z/2], popupAnchor:[0,-z/2]});
 }
 
 let map, layer;
@@ -138,17 +141,49 @@ function renderShowrooms(){
     if($('moreBtn')) $('moreBtn').style.display = l.length > st.limit ? 'block' : 'none';
     
     if(layer) layer.clearLayers();
-    toRender.forEach(s => { 
-      if(isFinite(s.lat)&&isFinite(s.lng) && layer) L_.marker([s.lat,s.lng],{icon:pinIcon(s)}).bindPopup(`<b>${esc(s.name)}</b><br>${esc(s.address)}`).addTo(layer); 
+    
+    // 🚨 ম্যাপে মার্কার (ডট/লোগো) লোড করা হচ্ছে
+    toRender.filter(s => !st.mapBrand || s.brand === st.mapBrand).forEach(s => { 
+      if(isFinite(s.lat) && isFinite(s.lng) && layer) {
+        L_.marker([s.lat,s.lng],{icon:pinIcon(s)}).bindPopup(`<b>${esc(s.name)}</b><br>${esc(s.address)}<br><a href="${dir(s)}" target="_blank" rel="noopener">Direction</a>${s.phone?`<a href="${tel(s.phone)}">Call</a>`:''}${wa(s.phone)?`<a href="${wa(s.phone)}" target="_blank" rel="noopener">WhatsApp</a>`:''}`).addTo(layer); 
+      }
     });
+    if(st.mapBrand && layer){ try{ map.fitBounds(layer.getBounds().pad(.2)); }catch{} }
   } catch(e) { console.error(e); }
 }
 
 function renderLegend(){
   try {
     const lg = $('mapLegend'); if(!lg) return;
+    lg.classList.toggle('has-sel', !!st.mapBrand);
     lg.innerHTML = [...new Set(showrooms.map(s=>s.brand))].sort().map(b=>`<span data-act="legend" data-v="${esc(b)}" class="${st.mapBrand===b?'on':''}"><i style="background:${brandColor(b)}"></i>${esc(b)}</span>`).join('');
   } catch(e) {}
+}
+
+// 🚨 ব্যানার স্লাইডার ফাংশন ফিরিয়ে আনা হলো
+function renderBanner(){
+  try {
+    const el = $('brandBanner'); if(!el) return;
+    const by = {}; bikes.forEach(b => (by[b.brand] ||= []).push(b));
+    const list = Object.keys(by).filter(k => !(banners[k] && banners[k].hidden)).sort((a,b) => by[b].length - by[a].length || a.localeCompare(b));
+    el.innerHTML = list.map(k => {
+      const items = by[k], min = Math.min(...items.map(i => i.price)), cfg = banners[k] || {};
+      const img = safeImg(cfg.image, 1000) || safeImg((items.find(i => safeImg(i.image)) || {}).image, 1000);
+      const logo = typeof BRAND_LOGOS !== 'undefined' && BRAND_LOGOS[k];
+      return `<div class="bn-slide" data-act="banner" data-v="${esc(k)}" style="--c:${brandColor(k)}">
+        ${img ? `<img class="bn-img" src="${img}" alt="${esc(k)}" loading="lazy" style="object-fit:${cfg.fit === 'contain' ? 'contain' : 'cover'};object-position:${esc(cfg.pos || '50% 50%')}; background:#e8f5ee;" onerror="this.style.display='none';">` : ''}
+        <div class="bn-txt">${logo ? `<img class="bn-logo" src="${esc(logo)}" alt="">` : ''}<h3>${esc(cfg.title || k)}</h3><p>${nf(items.length)} ${L('টি মডেল','models')} • ${L('দাম শুরু','From')} ${tk(min)}</p><span class="bn-btn">${L('সব বাইক দেখুন','View all bikes')} →</span></div>
+      </div>`;
+    }).join('');
+  } catch(e) { console.error(e); }
+}
+
+let bnPause = 0;
+const bnNext = d => { const t = $('brandBanner'); if(!t) return; const w = t.clientWidth; if(d > 0 && t.scrollLeft + w >= t.scrollWidth - 4) t.scrollTo({left:0, behavior:'smooth'}); else t.scrollBy({left:d*w, behavior:'smooth'}); };
+setInterval(() => { if(!document.hidden && Date.now() > bnPause) bnNext(1); }, 5000);
+if($('brandBanner')){
+  $('brandBanner').addEventListener('touchstart', () => { bnPause = Date.now() + 8000; }, {passive:true});
+  $('brandBanner').addEventListener('mouseenter', () => { bnPause = Date.now() + 8000; });
 }
 
 function renderAll(){
@@ -173,8 +208,11 @@ document.addEventListener('click', e => {
   if(a==='close'){ document.querySelectorAll('.modal-overlay').forEach(m=>m.classList.remove('show')); document.body.style.overflow=''; }
   if(a==='brand'||a==='price'||a==='type'){ st[a]=v; renderChips(); renderBikes(); }
   if(a==='div'){ st.div=v; st.limit=24; renderChips(); renderShowrooms(); }
+  if(a==='legend'){ st.mapBrand = st.mapBrand===v ? '' : v; renderLegend(); renderShowrooms(); }
   if(a==='more'){ st.limit+=24; renderShowrooms(); }
   if(a==='lang'){ lang = lang==='bn'?'en':'bn'; try{ localStorage.setItem('lang',lang); }catch{} applyLang(); }
+  if(a==='bn-prev') return bnNext(-1);
+  if(a==='bn-next') return bnNext(1);
 });
 
 if($('searchInput')) $('searchInput').addEventListener('input', e => { st.q=e.target.value.trim(); renderBikes(); });
@@ -183,11 +221,17 @@ if($('searchInput')) $('searchInput').addEventListener('input', e => { st.q=e.ta
 let clicks=0, timer; 
 if($('mainLogo')) $('mainLogo').addEventListener('click', e => { clicks++; clearTimeout(timer); if(clicks>=5){ clicks=0; if($('adminModal')) $('adminModal').classList.add('show'); } else timer=setTimeout(()=>clicks=0,2000); });
 
-// Init Map
+// 🚨 ম্যাপ ইনিশিয়ালাইজেশন (বাংলাদেশের বাউন্ডারি ফিরিয়ে আনা হলো)
 const L_ = window.L;
-map = L_.map('map',{center:[23.8,90.4],zoom:7}); 
-L_.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map); 
-layer = L_.layerGroup().addTo(map);
+map = L_.map('map',{
+    center:[23.8,90.4],
+    zoom:7,
+    minZoom:6,
+    maxBounds:[[19.5,86.5],[28,94.5]], // বাংলাদেশের সীমানা
+    maxBoundsViscosity:0.9
+}); 
+L_.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map); 
+layer = (L_.markerClusterGroup ? L_.markerClusterGroup({maxClusterRadius:50,showCoverageOnHover:false}) : L_.layerGroup()).addTo(map);
 
 // Load Data
 applyLang();
