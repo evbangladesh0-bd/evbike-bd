@@ -255,7 +255,13 @@ import('./firebase.js').then(fb => {
         // ২. ফায়ারবেস থেকে নতুন ডেটা নিয়ে আপডেট করবে
         try {
             const r = await loadRemote();
-            localStorage.setItem('evbike_cached_data', JSON.stringify(r)); // ক্যাশে সেভ করবে
+            try {
+    localStorage.setItem('evbike_cached_data', JSON.stringify(r));
+} catch (e) {
+    console.warn("লোকাল স্টোরেজ ফুল, ক্যাশে সেভ করা যায়নি।", e);
+    // চাইলে এখানে পুরোনো ক্যাশে মুছে ফেলতে পারেন:
+    // localStorage.removeItem('evbike_cached_data');
+}ে
             bikes = merge(BIKES, r.bikes); banners = r.banners || {}; offers = r.offers || [];
             if(r.showrooms.length){ const k = s => s.brand+'|'+s.name; showrooms = [...new Map([...SHOWROOMS, ...r.showrooms].map(s => [k(s), s])).values()]; }
             renderAll();
