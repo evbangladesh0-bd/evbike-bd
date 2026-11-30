@@ -17,8 +17,21 @@ const db = getFirestore(app);
 const auth = getAuth(app);
 export { db, auth };
 
-// ডেটা লোড
-export async function loadRemote(){
+// 🚨 Firestore Read Quota বাঁচানোর জন্য Session Cache যুক্ত করা হলো
+export async function loadRemote(force = false){
+    // যদি force=false হয় এবং sessionStorage-এ ডেটা থাকে, তবে ফায়ারবেস থেকে রিড না করে ক্যাশে থেকে দেবে
+    if (!force) {
+        const cached = sessionStorage.getItem('evbike_remote_data');
+        if (cached) {
+            try {
+                const parsed = JSON.parse(cached);
+                if (Date.now() - parsed.timestamp < 3600000) { // ১ ঘণ্টা পর্যন্ত ক্যাশে থাকবে
+                    return parsed.data;
+                }
+            } catch(e) {}
+        }
+    }
+
     let bikes = [], showrooms = [], banners = {}, offers = [];
     try {
         const bSnap = await getDocs(collection(db, "bikes"));
@@ -28,16 +41,20 @@ export async function loadRemote(){
     } catch(e) { console.log("Firebase Load Error", e); }
     try { const c = await getDoc(doc(db, "config", "banners")); if (c.exists()) banners = c.data().items || {}; } catch (e) {}
     try { (await getDocs(query(collection(db, "offers"), where("status", "==", "approved")))).forEach(d => offers.push({ id: d.id, ...d.data() })); } catch (e) {}
-    return { bikes, showrooms, banners, offers };
+    
+    const result = { bikes, showrooms, banners, offers };
+    
+    // ডেটা সেভ করে রাখা হলো (কোটা বাঁচানোর জন্য)
+    try { sessionStorage.setItem('evbike_remote_data', JSON.stringify({ timestamp: Date.now(), data: result })); } catch(e) {}
+    
+    return result;
 }
 
-// ---- Lead tracking + image upload ----
 export async function logLead(d) {
     if (auth.currentUser) return;
     try { await addDoc(collection(db, "leads"), { ...d, ts: new Date().toISOString() }); } catch (e) {}
 }
 
-// 🚨 ছবি অটো-কম্প্রেস করার ফাংশন (ফাস্ট লোডিংয়ের জন্য)
 async function toBlob(file, max = 800) {
     const bmp = await createImageBitmap(file), r = Math.min(1, max / Math.max(bmp.width, bmp.height));
     const c = document.createElement('canvas'); c.width = Math.round(bmp.width * r); c.height = Math.round(bmp.height * r);
@@ -52,7 +69,6 @@ async function uploadImage(file) {
     const j = await r.json(); if (!r.ok) throw new Error(j.error || 'Upload failed'); return j.url;
 }
 
-// Listing submit (whitelisted fields only)
 export async function submitListing(d) {
     const s = (k, n) => String(d[k] ?? '').trim().slice(0, n);
     return await addDoc(collection(db, "applications"), {
@@ -62,7 +78,6 @@ export async function submitListing(d) {
     });
 }
 
-// Admin panel
 let ctx = { getBikes: () => [], refresh: async () => {} };
 const $ = id => document.getElementById(id);
 const content = () => $('adminContent');
@@ -77,7 +92,6 @@ export function initAdmin({ getBikes, getShowrooms, refresh }) {
     });
     $('admLogoutBtn').addEventListener('click', () => signOut(auth));
     
-    // সব ট্যাবের ইভেন্ট লিসেনার সঠিকভাবে যুক্ত করা হলো
     if ($('tabBikes')) $('tabBikes').addEventListener('click', renderAdminBikes);
     if ($('tabRequests')) $('tabRequests').addEventListener('click', renderAdminRequests);
     if ($('tabBanners')) $('tabBanners').addEventListener('click', renderAdminBanners);
@@ -92,6 +106,9 @@ export function initAdmin({ getBikes, getShowrooms, refresh }) {
         if (on) renderAdminBikes();
     });
 }
+
+// ... বাকি সব ফাংশন (renderAdminBikes, renderAdminRequests, drawBanners, renderAdminStats, ইত্যাদি) আগের মতোই থাকবে ...
+// (যেহেতু কোড অনেক বড়, আমি শুধু পরিবর্তিত অংশগুলো দিলাম। আপনি আগের ফায়ারবেস.জে-এর ওপরের অংশটুকু এই নতুন loadRemote দিয়ে রিপ্লেস করবেন)
 
 function renderAdminBikes() {
     const bikes = ctx.getBikes().slice().sort((a, b) => (a.brand + a.name).localeCompare(b.brand + b.name));
@@ -177,12 +194,10 @@ window.deleteReq = async function (id) {
     catch (e) { alert('Error: ' + e.message); }
 };
 
-// ---- Image upload (R2) ----
 window.upImg = async function (id, input, pre) {
     try { const u = await uploadImage(input.files[0]); $(id).value = u; if (pre) prevImg(pre, u); } catch (e) { alert(e.message); }
 };
 
-// ---- Banners tab ----
 let bn = {}, bnBrands = [];
 async function renderAdminBanners() {
     content().innerHTML = 'Loading...';
@@ -234,7 +249,6 @@ window.bnSave = async (btn) => {
     }
 };
 
-// ---- Stats tab ----
 let statRows = [];
 function renderAdminStats() {
     const m = new Date(Date.now() + 216e5).toISOString().slice(0, 7);
@@ -266,7 +280,6 @@ window.dlCsv = () => {
     a.download = 'leads-' + $('stMonth').value + '.csv'; a.click();
 };
 
-// ---- Image position controls (bike + banner) ----
 const parsePos = p => { const m = String(p || '').match(/(\d+)%\s+(\d+)%/); return m ? [+m[1], +m[2]] : [50, 50]; };
 function posCtl(pre, url, pos, fit, ratio) {
     const [x, y] = parsePos(pos);
@@ -282,7 +295,6 @@ window.prevImg = (pre, url) => {
 const readPos = pre => ({ pos: $(pre + 'X').value + '% ' + $(pre + 'Y').value + '%', fit: $(pre + 'F').checked ? 'contain' : 'cover' });
 function syncPos() { bnBrands.forEach((b, i) => { if ($('bn' + i + 'X')) { const r = readPos('bn' + i); bn[b] = { ...(bn[b] || {}), pos: r.pos, fit: r.fit }; } }); }
 
-// ---- Dealers tab (import showrooms, create dealer accounts) ----
 async function renderAdminDealers() {
     const srs = ctx.getShowrooms().filter(s => s.id).sort((a, b) => (a.brand + a.name).localeCompare(b.brand + b.name));
     let list = ''; try { (await getDocs(collection(db, "dealers"))).forEach(d => { const x = d.data(); list += `<div class="fb-row"><span>${esc(x.email)} → ${esc(x.shopName)}</span></div>`; }); } catch (e) {}
@@ -315,7 +327,6 @@ window.mkDealer = async () => {
     } catch (e) { $('dlMsg').textContent = 'Error: ' + e.message; }
 };
 
-// ---- Offers tab (approve dealer offers) ----
 async function renderAdminOffers() {
     content().innerHTML = 'Loading...';
     try {
