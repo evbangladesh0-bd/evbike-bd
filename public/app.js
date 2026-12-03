@@ -134,9 +134,11 @@ function renderNear(){
   $('nearGrid').innerHTML = l.slice(0, st.nearLimit).map(s => srCard(s)).join('') || `<div class="empty">${L('কোনো শোরুম নেই','No showrooms')}</div>`;
   $('nearMore').style.display = l.length > st.nearLimit ? 'block' : 'none';
 }
-function openNear(){
+function openNear(list){
   $('nearModal').classList.add('show'); document.body.style.overflow = 'hidden'; st.nearLimit = 12; renderNear();
   const msg = $('nearMsg');
+  $('nearTitle').textContent = list === 'all' ? L('সব শোরুম','All showrooms') : L('আপনার কাছের শোরুম','Showrooms near you');
+  if(list === 'all'){ msg.textContent = st.loc ? L('📍 আপনার কাছের শোরুম আগে দেখানো হচ্ছে','📍 Nearest to you first') : ''; return; }
   if(st.loc){ msg.textContent = L('📍 আপনার কাছের শোরুম আগে দেখানো হচ্ছে','📍 Nearest to you first'); return; }
   if(!navigator.geolocation){ msg.textContent = ''; return; }
   msg.textContent = L('আপনার অবস্থান খোঁজা হচ্ছে…','Finding your location…');
@@ -168,6 +170,7 @@ document.addEventListener('click', e => {
   if(a==='bn-next') return bnNext(1);
   if(a==='open') return openBike(v);
   if(a==='near') return openNear();
+  if(a==='showrooms') return openNear('all');
   if(a==='near-brand'){ st.nearBrand = v; st.nearLimit = 12; return renderNear(); }
   if(a==='near-more'){ st.nearLimit += 12; return renderNear(); }
   if(a==='near-bike') return nearForBike(v);
