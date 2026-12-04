@@ -57,7 +57,7 @@ function renderBikes(){
   const list = bikes.filter(b => (st.brand==='all'||b.brand===st.brand) && (st.type==='all'||b.type===st.type) && priceOk(b.price) && (!st.offer || offersFor(b).length) && (!q || `${b.brand} ${b.name}`.toLowerCase().includes(q))).sort((a,b)=>a.price-b.price);
   $('resultCount').textContent = nf(list.length) + L('টি মডেল',' models');
   $('bikeGrid').innerHTML = list.length ? list.map(b => `<article class="bike-card">
-    <div class="thumb${safeImg(b.image)?' sk':''}" data-act="open" data-v="${esc(b.id)}">${safeImg(b.image)?`<img src="${safeImg(b.image)}" alt="${esc(b.name)}" loading="lazy" decoding="async" onload="this.parentNode.classList.remove('sk')" onerror="this.parentNode.classList.remove('sk');this.remove()" style="${imgStyle(b)}">`:'🏍️'}<span class="range-badge">${nf(b.range)} ${L('কিমি','km')}</span></div>
+    <div class="thumb${safeImg(b.image)?' sk':''}" data-act="open" data-v="${esc(b.id)}">${safeImg(b.image)?`<img src="${safeImg(b.image)}" alt="${esc(b.name)}" loading="lazy" decoding="async" onload="this.parentNode.classList.remove('sk')" onerror="this.parentNode.classList.remove('sk');this.remove()" style="${imgStyle(b)}">`:thumbPh(b)}<span class="range-badge">${nf(b.range)} ${L('কিমি','km')}</span></div>
     <div class="body"><div class="brandline">${esc(b.brand)}</div><h3>${esc(b.name)}</h3>
       <div class="price"><small>${L('আনুমানিক দাম','Est. price')}</small>${tk(b.price)}</div>${offerBadge(b)}
       <div class="spec-row"><div><b>${nf(b.range)} ${L('কিমি','km')}</b><small>${L('রেঞ্জ','Range')}</small></div><div><b>${nf(b.speed)}</b><small>${L('টপ স্পিড','Top speed')}</small></div><div><b>${nf(b.motor)}W</b><small>${L('মোটর','Motor')}</small></div></div>
@@ -78,7 +78,7 @@ const dist = (a,b,c,d) => { const r=x=>x*Math.PI/180, h=Math.sin(r(c-a)/2)**2+Ma
 const brandColor = b => { let h = 0; for(const c of b) h = (h*31 + c.charCodeAt(0)) % 360; return `hsl(${h} 65% 38%)`; };
 const initials = b => b.replace(/[^A-Za-z0-9 ]/g,'').split(' ').filter(Boolean).map(w=>w[0]).join('').slice(0,2).toUpperCase() || '?';
 function pinIcon(s){
-  const logo = typeof BRAND_LOGOS !== 'undefined' && BRAND_LOGOS[s.brand], ini = esc(initials(s.brand));
+  const logo = logoOf(s.brand), ini = esc(initials(s.brand));
   const inner = logo ? `<img src="${esc(logo)}" alt="" onerror="this.replaceWith(document.createTextNode('${ini}'))">` : ini;
   const z = logo ? 40 : 30;
   return L_.divIcon({className:'ev-pin', html:`<span class="dot ${logo?'lg':''}" style="background:${brandColor(s.brand)}">${inner}</span><span class="lbl">${esc(s.brand)}</span>`, iconSize:[z,z], iconAnchor:[z/2,z/2], popupAnchor:[0,-z/2]});
@@ -98,7 +98,7 @@ function renderLegend(){
   lg.innerHTML = [...new Set(showrooms.map(s=>s.brand))].sort().map(b=>`<span data-act="legend" data-v="${esc(b)}" class="${st.mapBrand===b?'on':''}"><i style="background:${brandColor(b)}"></i>${esc(b)}</span>`).join('');
 }
 function renderAll(){
-  renderLegend(); renderChips(); renderBikes(); renderShowrooms(); renderBanner();
+  renderLegend(); renderChips(); renderBikes(); renderShowrooms(); renderBanner(); bnUpdate();
   $('statBikes').textContent = nf(bikes.length)+'+'; $('statBrands').textContent = nf(new Set(bikes.map(b=>b.brand)).size)+'+'; $('statShowrooms').textContent = nf(showrooms.length)+'+';
 }
 
@@ -106,7 +106,7 @@ function openBike(id){
   const b = bikes.find(x=>x.id===id); if(!b) return;
   track('view',{brand:b.brand,bike:b.brand+' '+b.name});
   let l = showrooms.filter(s => s.brand.includes(b.brand) || b.brand.includes(s.brand));
-  if(st.loc) l = l.map(s=>({...s,_d:dist(st.loc.lat,st.loc.lng,s.lat,s.lng)})).sort((a,c)=>a._d-c._d); else l.sort((a,c)=>(c.verified?1:0)-(a.verified?1:0));
+  if(st.loc){ l = l.map(s=>({...s,_d:dist(st.loc.lat,st.loc.lng,s.lat,s.lng)})).sort((a,c)=>a._d-c._d); const nr = l.filter(s => s._d <= 100); if(nr.length) l = nr; } else l.sort((a,c)=>(c.verified?1:0)-(a.verified?1:0));
   const desc = b.desc || L(`${b.brand} ${b.name} — ${nf(b.range)} কিমি রেঞ্জ ও ${nf(b.speed)} কিমি/ঘণ্টা টপ স্পিড। শোরুমে টেস্ট রাইড নিয়ে দাম, স্টক ও ওয়ারেন্টি লিখিতভাবে নিশ্চিত করুন।`, `${b.brand} ${b.name} — ${nf(b.range)} km range and ${nf(b.speed)} km/h top speed. Take a test ride and confirm price, stock and warranty in writing.`);
   const msg = encodeURIComponent(`Hi, I want to know about ${b.brand} ${b.name}`);
   $('bikeModalBody').innerHTML = `<button class="modal-close" data-act="close">✕</button>
@@ -122,29 +122,41 @@ function openBike(id){
 }
 const closeAll = () => { document.querySelectorAll('.modal-overlay').forEach(m=>m.classList.remove('show')); document.body.style.overflow=''; };
 
+st.nearR = 25; st.nearMode = 'near'; st.nearUsed = 25;
 const nearBase = () => {
-  const l = showrooms.filter(s => st.nearBrand === 'all' || s.brand === st.nearBrand);
-  return st.loc ? l.map(s => ({...s, _d: dist(st.loc.lat, st.loc.lng, s.lat, s.lng)})).sort((a, c) => a._d - c._d)
-                : l.slice().sort((a, c) => (c.verified ? 1 : 0) - (a.verified ? 1 : 0) || a.brand.localeCompare(c.brand));
+  let l = showrooms.filter(s => st.nearBrand === 'all' || s.brand === st.nearBrand);
+  if(!st.loc) return l.slice().sort((a, c) => (c.verified ? 1 : 0) - (a.verified ? 1 : 0) || a.brand.localeCompare(c.brand));
+  l = l.map(s => ({...s, _d: dist(st.loc.lat, st.loc.lng, s.lat, s.lng)})).filter(s => isFinite(s._d)).sort((a, c) => a._d - c._d);
+  if(st.nearMode === 'all') return l;
+  let r = st.nearR; while(l.filter(s => s._d <= r).length < 3 && r < 100) r = r < 50 ? 50 : 100;
+  st.nearUsed = r; return l.filter(s => s._d <= r);
 };
 function renderNear(){
   const brands = ['all', ...new Set(showrooms.map(s => s.brand))].sort((a, c) => a === 'all' ? -1 : c === 'all' ? 1 : a.localeCompare(c));
   $('nearChips').innerHTML = brands.map(b => chip('near-brand', b, b === 'all' ? L('সব ব্র্যান্ড','All brands') : b, st.nearBrand === b)).join('');
-  const l = nearBase();
-  $('nearGrid').innerHTML = l.slice(0, st.nearLimit).map(s => srCard(s)).join('') || `<div class="empty">${L('কোনো শোরুম নেই','No showrooms')}</div>`;
-  $('nearMore').style.display = l.length > st.nearLimit ? 'block' : 'none';
+  const l = nearBase(), near = !!st.loc && st.nearMode === 'near';
+  const shown = near ? l.slice(0, 30) : l.slice(0, st.nearLimit);
+  const none = near ? L('১০০ কিমির ভেতরে কোনো শোরুম নেই। উপরের Showrooms বাটনে সব শোরুম দেখুন।','No showrooms within 100 km. Use the Showrooms button to see all.') : L('কোনো শোরুম নেই','No showrooms');
+  $('nearGrid').innerHTML = shown.map(s => srCard(s)).join('') || `<div class="empty">${none}</div>`;
+  $('nearMore').style.display = !near && l.length > st.nearLimit ? 'block' : 'none';
+  $('nearFar').style.display = near && st.nearUsed < 100 ? 'block' : 'none';
+  $('nearFar').textContent = L('আরও দূরে দেখুন','See farther') + ' (' + (st.nearUsed < 50 ? 50 : 100) + ' ' + L('কিমি','km') + ')';
+  if(near) $('nearMsg').textContent = st.nearUsed > st.nearR
+    ? L(`${nf(st.nearR)} কিমির ভেতরে কম শোরুম পাওয়া গেছে, তাই ${nf(st.nearUsed)} কিমির ভেতরের শোরুম দেখানো হচ্ছে`, `Few showrooms within ${st.nearR} km — showing within ${st.nearUsed} km`)
+    : L(`📍 আপনার ${nf(st.nearUsed)} কিমির ভেতরের শোরুম`, `📍 Showrooms within ${st.nearUsed} km of you`);
 }
 function openNear(list){
-  $('nearModal').classList.add('show'); document.body.style.overflow = 'hidden'; st.nearLimit = 12; renderNear();
-  const msg = $('nearMsg');
+  st.nearMode = list === 'all' ? 'all' : 'near'; st.nearR = 25; st.nearLimit = 12;
+  $('nearModal').classList.add('show'); document.body.style.overflow = 'hidden';
   $('nearTitle').textContent = list === 'all' ? L('সব শোরুম','All showrooms') : L('আপনার কাছের শোরুম','Showrooms near you');
-  if(list === 'all'){ msg.textContent = st.loc ? L('📍 আপনার কাছের শোরুম আগে দেখানো হচ্ছে','📍 Nearest to you first') : ''; return; }
-  if(st.loc){ msg.textContent = L('📍 আপনার কাছের শোরুম আগে দেখানো হচ্ছে','📍 Nearest to you first'); return; }
-  if(!navigator.geolocation){ msg.textContent = ''; return; }
+  renderNear();
+  const msg = $('nearMsg');
+  if(list === 'all'){ msg.textContent = st.loc ? L('📍 আপনার কাছের শোরুম আগে দেখানো হচ্ছে','📍 Nearest first') : ''; return; }
+  if(st.loc) return;
+  if(!navigator.geolocation){ msg.textContent = L('লোকেশন সাপোর্ট নেই, সব শোরুম দেখানো হচ্ছে','Location not supported — showing all'); return; }
   msg.textContent = L('আপনার অবস্থান খোঁজা হচ্ছে…','Finding your location…');
   navigator.geolocation.getCurrentPosition(p => {
-    st.loc = {lat:p.coords.latitude, lng:p.coords.longitude};
-    msg.textContent = L('📍 আপনার কাছের শোরুম আগে দেখানো হচ্ছে','📍 Nearest to you first'); renderNear();
+    st.loc = {lat:p.coords.latitude, lng:p.coords.longitude}; renderNear();
     try { map.setView([st.loc.lat, st.loc.lng], 11); } catch {}
   }, () => { msg.textContent = L('লোকেশনের অনুমতি পাওয়া যায়নি, তাই সব শোরুম দেখানো হচ্ছে','Location not allowed — showing all showrooms'); }, {timeout:10000});
 }
@@ -173,6 +185,7 @@ document.addEventListener('click', e => {
   if(a==='showrooms') return openNear('all');
   if(a==='near-brand'){ st.nearBrand = v; st.nearLimit = 12; return renderNear(); }
   if(a==='near-more'){ st.nearLimit += 12; return renderNear(); }
+  if(a==='near-far'){ st.nearR = st.nearUsed < 50 ? 50 : 100; return renderNear(); }
   if(a==='near-bike') return nearForBike(v);
   if(a==='offerjump'){ st.offer = true; renderChips(); renderBikes(); return $('bikes').scrollIntoView({behavior:'smooth'}); }
   if(a==='goto') return $(t.dataset.id).scrollIntoView({behavior:'smooth'});
@@ -212,12 +225,12 @@ let banners = {};
 function renderBanner(){
   const el = $('brandBanner'); if(!el) return;
   const by = {}; bikes.forEach(b => (by[b.brand] ||= []).push(b));
-  const list = Object.keys(by).filter(k => !(banners[k] && banners[k].hidden)).sort((a,b) => by[b].length - by[a].length || a.localeCompare(b));
+  const list = Object.keys(by).filter(k => !(banners[k] && banners[k].hidden)).sort((a,b) => ((brandsCfg[b]&&brandsCfg[b].featured)?1:0) - ((brandsCfg[a]&&brandsCfg[a].featured)?1:0) || by[b].length - by[a].length || a.localeCompare(b));
   el.innerHTML = list.map((k, ix) => {
     const items = by[k], min = Math.min(...items.map(i => i.price)), cfg = banners[k] || {};
     const img = safeImg(cfg.image) || safeImg((items.find(i => safeImg(i.image)) || {}).image);
-    const logo = typeof BRAND_LOGOS !== 'undefined' && BRAND_LOGOS[k];
-    return `<div class="bn-slide${img ? ' sk' : ''}" data-act="banner" data-v="${esc(k)}" style="--c:${brandColor(k)}">${img ? `<img class="bn-img" src="${img}" alt="${esc(k)}" ${ix === 0 ? 'loading="eager" fetchpriority="high"' : 'loading="lazy"'} decoding="async" onload="this.parentNode.classList.remove('sk')" onerror="this.parentNode.classList.remove('sk');this.remove()" style="object-fit:${cfg.fit === 'contain' ? 'contain' : 'cover'};object-position:${esc(cfg.pos || '50% 50%')}">` : ''}<div class="bn-txt">${logo ? `<img class="bn-logo" src="${esc(logo)}" alt="">` : ''}<h3>${esc(cfg.title || k)}</h3><p>${nf(items.length)} ${L('টি মডেল','models')} • ${L('দাম শুরু','From')} ${tk(min)}</p><span class="bn-btn">${L('সব বাইক দেখুন','View all bikes')} →</span></div></div>`;
+    const logo = logoOf(k);
+    return `<div class="bn-slide${img ? ' sk' : ''}" data-act="banner" data-v="${esc(k)}" style="--c:${brandColor(k)}">${img ? `<img class="bn-img" src="${img}" alt="${esc(k)}" ${ix === 0 ? 'loading="eager" fetchpriority="high"' : 'loading="lazy"'} decoding="async" onload="this.parentNode.classList.remove('sk')" onerror="this.parentNode.classList.remove('sk');this.remove()" style="object-fit:${cfg.fit === 'contain' ? 'contain' : 'cover'};object-position:${esc(cfg.pos || '50% 50%')}">` : ''}<div class="bn-txt">${logo ? `<img class="bn-logo" src="${esc(logo)}" alt="">` : ''}${brandsCfg[k] && brandsCfg[k].featured ? '<span class="bn-tag">⭐ Featured</span>' : ''}<h3>${esc(cfg.title || k)}</h3><p>${nf(items.length)} ${L('টি মডেল','models')} • ${L('দাম শুরু','From')} ${tk(min)}</p><span class="bn-btn">${L('সব বাইক দেখুন','View all bikes')} →</span></div></div>`;
   }).join('');
 }
 let bnPause = 0;
@@ -241,7 +254,7 @@ const route = () => {
 window.addEventListener('hashchange', route);
 
 // ---- Dealer offers + image styling ----
-let offers = [];
+let offers = [], brandsCfg = {};
 const imgStyle = o => `object-fit:${o.imgFit === 'contain' ? 'contain' : 'cover'};object-position:${esc(o.imgPos || '50% 50%')}`;
 const offersFor = b => offers.filter(o => o.bikeId === b.id && o.until >= dayStr() && +o.price > 0 && +o.price < +b.price && showrooms.some(s => s.id === o.shopId)).sort((a, c) => a.price - c.price);
 const offerBadge = b => { const f = offersFor(b); return f.length ? `<div class="offer-badge">🔥 ${L('ডিলার অফার','Dealer offer')}: ${tk(f[0].price)} ${L('থেকে','from')} • ${tk(b.price - f[0].price)} ${L('কম','less')}${f.length > 1 ? ` • ${nf(f.length)} ${L('টি শোরুমে','showrooms')}` : ''}</div>` : ''; };
@@ -251,6 +264,20 @@ const offerList = b => {
     return `<div class="offer-row"><div><b>${tk(o.price)}</b> <small>(${tk(b.price - o.price)} ${L('কম','less')})</small><div>${esc(s.name)} • ${esc(s.area)}</div><small>${L('মেয়াদ','Valid until')} ${esc(o.until)}${o.note ? ' • ' + esc(o.note) : ''}</small></div>${w ? `<a class="wa" data-lead="wa" ${ld(s, b)} href="${w}" target="_blank" rel="noopener">💬 WhatsApp</a>` : `<a class="call" data-lead="call" ${ld(s, b)} href="${tel(s.phone)}">📞</a>`}</div>`; }).join('')}</div><p class="offer-note">${L('দাম ও স্টক ডিলারের কাছে নিশ্চিত করুন।','Confirm price and stock with the dealer.')}</p>`;
 };
 
+// ---- Brand logos/featured, banner drag + counter, bike placeholder ----
+const logoOf = b => (brandsCfg[b] && brandsCfg[b].logo) || (typeof BRAND_LOGOS !== 'undefined' && BRAND_LOGOS[b]) || '';
+const thumbPh = b => { const lg = logoOf(b.brand); return lg ? `<img class="ph-logo" src="${esc(lg)}" alt="${esc(b.brand)}" loading="lazy">` : `<svg class="ph-svg" viewBox="0 0 64 64" width="64" height="64" fill="none" stroke="#19c45e" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><circle cx="16" cy="44" r="9"/><circle cx="48" cy="44" r="9"/><path d="M16 44l10-18h12l10 18M26 26l-3-8h-6M38 26l4-6h6"/></svg>`; };
+const bnUpdate = () => { const t = $('brandBanner'), c = $('bnCount'); if(!t || !c) return; const n = t.children.length; c.textContent = n ? (Math.min(n, Math.round(t.scrollLeft / (t.clientWidth || 1)) + 1)) + ' / ' + n : ''; };
+(() => {
+  const t = $('brandBanner'); if(!t) return;
+  let down = false, sx = 0, sl = 0, moved = false;
+  t.addEventListener('scroll', bnUpdate, {passive:true});
+  t.addEventListener('pointerdown', e => { if(e.pointerType === 'touch') return; down = true; moved = false; sx = e.clientX; sl = t.scrollLeft; t.classList.add('drag'); });
+  window.addEventListener('pointermove', e => { if(!down) return; const dx = e.clientX - sx; if(Math.abs(dx) > 5) moved = true; t.scrollLeft = sl - dx; });
+  window.addEventListener('pointerup', () => { if(!down) return; down = false; t.classList.remove('drag'); const w = t.clientWidth || 1; t.scrollTo({left: Math.round(t.scrollLeft / w) * w, behavior:'smooth'}); bnPause = Date.now() + 8000; setTimeout(() => { moved = false; }, 0); });
+  t.addEventListener('click', e => { if(moved){ e.stopPropagation(); e.preventDefault(); } }, true);
+})();
+
 // Init
 const L_ = window.L;
 $('year').textContent = new Date().getFullYear();
@@ -259,7 +286,7 @@ const labels = () => $('map').classList.toggle('show-labels', map.getZoom() >= 9
 const refresh = async (force = false) => {
   try {
     const r = await loadRemote(force);
-    bikes = merge(BIKES, r.bikes || []); banners = r.banners || {}; offers = r.offers || [];
+    bikes = merge(BIKES, r.bikes || []); banners = r.banners || {}; offers = r.offers || []; brandsCfg = r.brands || {};
     if(r.showrooms && r.showrooms.length){ const k = s => s.brand+'|'+s.name; showrooms = [...new Map([...SHOWROOMS, ...r.showrooms].map(s => [k(s), s])).values()]; }
     renderAll();
   } catch(e) { console.error(e); }
